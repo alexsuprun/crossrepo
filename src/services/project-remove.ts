@@ -1,9 +1,16 @@
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { Ctx, FinalStep, ProcessCwd, Tx } from "../domain/ctx.ts";
+import type {
+  Ctx,
+  DeleteBranchMode,
+  FinalStep,
+  ProcessCwd,
+  Tx,
+} from "../domain/ctx.ts";
 import { PROJECT_LIST_HINT } from "../domain/hints.ts";
 import { type HookName, hookEnv, hookVars } from "../domain/project.ts";
 import type { RepoItem, Warning } from "../domain/report.ts";
 import { GitError, XrError } from "../errors/index.ts";
+import { defaultBranch } from "./default-branch.ts";
 import { hookWarning, runHookSteps } from "./hooks.ts";
 import { type ProjectEntry, targetProject } from "./projects.ts";
 
@@ -11,8 +18,8 @@ import { type ProjectEntry, targetProject } from "./projects.ts";
 export interface ProjectRemoveOptions {
   /** Skip the uncommitted check only (D36). */
   force: boolean;
-  /** Delete each branch with `git branch -d` after its worktree. */
-  deleteBranch: boolean;
+  /** `project.delete-branch`, with the saved profile applied. */
+  deleteBranch: DeleteBranchMode;
 }
 
 /** What `xr project remove` did. */
@@ -65,11 +72,12 @@ export async function removeTarget(
 /**
  * The check phase and the delete phase of `xr project remove`, run inside a
  * transaction that holds the lock. The checks change nothing: no drift, no
- * uncommitted changes (unless `force`), `sh` found when `pre-remove` or
- * `post-remove` is set, and `pre-remove` passed. Then the `tx.finals` steps
- * remove the worktrees, the branches with `deleteBranch`, and the project
- * folder last. Last, `post-remove` runs in the codebase folder; a failed or
- * stopped line is a `hook-failed` warning, not an error.
+ * uncommitted changes (unless `force`), each branch merged when `deleteBranch`
+ * is `merged`, `sh` found when `pre-remove` or `post-remove` is set, and
+ * `pre-remove` passed. Then the `tx.finals` steps remove the worktrees, the
+ * branches unless `deleteBranch` is `none`, and the project folder last.
+ * Last, `post-remove` runs in the codebase folder; a failed or stopped line is
+ * a `hook-failed` warning, not an error.
  */
 export async function removeProject(
   ctx: Pick<
@@ -118,6 +126,18 @@ export async function removeProject(
       },
     );
   }
+  // `--force` does not skip it: it guards the branches, not the worktrees.
+  const checked =
+    deleteBranch === "merged"
+      ? await checkBranchesMerged(
+          ctx,
+          signal,
+          codebase,
+          repos,
+          branch,
+          project.profile,
+        )
+      : undefined;
   const { preRemove, postRemove } = ctx.config;
   if (preRemove.length || postRemove.length) ctx.hooks.findSh();
   const env = (hook: HookName) =>
@@ -161,11 +181,20 @@ export async function removeProject(
   const worktreeSteps = repos.map((repo) =>
     removeWorktreeFinal(ctx, codebase, projectDir, repo, missing.has(repo)),
   );
-  const branchSteps = deleteBranch
-    ? repos.map((repo) =>
-        deleteBranchFinal(ctx, codebase, repo, branch, branchResults),
-      )
-    : [];
+  const branchSteps =
+    deleteBranch === "none"
+      ? []
+      : repos.map((repo) =>
+          deleteBranchFinal(
+            ctx,
+            codebase,
+            repo,
+            branch,
+            deleteBranch,
+            branchResults,
+            checked,
+          ),
+        );
   await tx.finals([
     ...worktreeSteps,
     ...branchSteps,
@@ -290,24 +319,33 @@ async function removeWorktree(
   }
 }
 
-/** The "Delete branch `<repo>`" final step (see `deleteMergedBranch`). Its result goes to `results`. */
+/**
+ * The "Delete branch `<repo>`" final step: `git branch -D`, as the merged check
+ * already ran for `merged`. `checked` is the commit of each branch that check
+ * found merged. Its result goes to `results`.
+ */
 export function deleteBranchFinal(
   ctx: Pick<Ctx, "git" | "out">,
   codebase: string,
   repo: string,
   branch: string,
+  mode: Exclude<DeleteBranchMode, "none">,
   results: Map<string, BranchResult>,
+  checked?: ReadonlyMap<string, string>,
 ): FinalStep {
   const dir = join(codebase, repo);
   return {
     label: `Delete branch ${repo}`,
     run: async () => {
-      results.set(repo, await deleteMergedBranch(ctx, dir, branch));
+      results.set(
+        repo,
+        await deleteProjectBranch(ctx, { dir, repo, branch, mode, checked }),
+      );
     },
     manualCleanup: {
       what: `branch ${branch} of ${repo}`,
       path: dir,
-      command: `git -C "${dir}" branch -d ${branch}`,
+      command: `git -C "${dir}" branch -D ${branch}`,
     },
   };
 }
@@ -332,57 +370,159 @@ export function removedRepoItem(
   return {
     repo,
     status: "ok",
-    message: `${head}, ${BRANCH_MESSAGES[branch.kind]}`,
-    ...(branch.kind === "not-merged" ? { hint: branch.hint } : {}),
-    branchDeleted: branch.kind === "deleted",
+    message: `${head}, ${BRANCH_MESSAGES[branch]}`,
+    branchDeleted: branch === "deleted",
   };
 }
 
 /** What the branch step of a repo did. */
-export type BranchResult =
-  | { kind: "deleted" }
-  | { kind: "gone" }
-  | { kind: "not-merged"; hint: string };
+export type BranchResult = "deleted" | "gone";
 
-const BRANCH_MESSAGES: Record<BranchResult["kind"], string> = {
+const BRANCH_MESSAGES: Record<BranchResult, string> = {
   deleted: "branch deleted",
   gone: "branch already gone",
-  "not-merged": "branch kept: not merged",
 };
 
 /**
- * `git branch -d`, never `-D`. A branch git refuses as not merged is kept with
- * a `branch-not-merged` warning; a branch that is not there is not an error.
+ * `git branch -D`; a branch that is not there is not an error. With `merged`,
+ * a branch that moved since the merged check (for example a `pre-remove` hook
+ * committed to it) fails the step, so it stays. With `all`, a branch with
+ * commits on no remote gets a `branch-not-pushed` warning that gives its last
+ * commit, so the user can restore it.
  */
-async function deleteMergedBranch(
+async function deleteProjectBranch(
   ctx: Pick<Ctx, "git" | "out">,
-  dir: string,
-  branch: string,
+  {
+    dir,
+    repo,
+    branch,
+    mode,
+    checked,
+  }: {
+    dir: string;
+    repo: string;
+    branch: string;
+    mode: Exclude<DeleteBranchMode, "none">;
+    checked?: ReadonlyMap<string, string>;
+  },
 ): Promise<BranchResult> {
-  if (!(await ctx.git.localBranchExists(dir, branch))) return { kind: "gone" };
-  try {
-    await ctx.git.branchDelete(dir, branch, { force: false });
-    return { kind: "deleted" };
-  } catch (error) {
-    // git runs with `LC_ALL=C`, so the text is stable.
-    if (
-      !(error instanceof GitError) ||
-      error.exitCode !== 1 ||
-      !error.stderr.includes("not fully merged")
-    ) {
-      throw error;
-    }
-    const hint = `git -C "${dir}" branch -D ${branch}`;
+  const commit = await ctx.git.revision(dir, `refs/heads/${branch}`);
+  if (commit === undefined) return "gone";
+  if (mode === "merged" && commit !== checked?.get(repo)) {
+    throw new XrError({
+      code: "branches-not-merged",
+      message: `The branch ${branch} of ${dir} changed after the merged check, so it was kept.`,
+      hint: "Look at its new commits. To delete it anyway, run the leftover command.",
+      details: { branches: [{ repo, branch }] },
+    });
+  }
+  const unpushed =
+    mode === "all" && (await ctx.git.unpushedCommits(dir, branch)).length > 0;
+  await ctx.git.branchDelete(dir, branch, { force: true });
+  if (unpushed) {
     ctx.out.emit({
       type: "warning",
       warning: {
-        code: "branch-not-merged",
-        message: `The branch ${branch} of ${dir} is not merged, so it was kept.`,
-        hint: `To delete it anyway, run \`${hint}\`.`,
+        code: "branch-not-pushed",
+        message: `The branch ${branch} of ${dir} had commits on no remote. It was deleted; its last commit was ${commit}.`,
+        hint: `To restore it, run \`git -C "${dir}" branch ${branch} ${commit}\`.`,
       },
     });
-    return { kind: "not-merged", hint };
   }
+  return "deleted";
+}
+
+/**
+ * `branches-not-merged` when a project branch is not merged into
+ * `origin/<default branch>` of its repo. A branch that is gone is skipped.
+ * Uses the local `origin/<default>` ref as it is, with no fetch. Reads only,
+ * apart from `git commit-tree`, which adds a commit that no ref points to.
+ * Gives the checked commit of each branch, by repo. `profile` is the saved
+ * profile of the project, for the key the hint names.
+ */
+export async function checkBranchesMerged(
+  ctx: Pick<Ctx, "git" | "config">,
+  signal: AbortSignal,
+  codebase: string,
+  repos: readonly string[],
+  branch: string,
+  profile: string | undefined,
+): Promise<Map<string, string>> {
+  const checked = new Map<string, string>();
+  const unmerged: { repo: string; branch: string; target: string }[] = [];
+  for (const repo of repos) {
+    const dir = join(codebase, repo);
+    const commit = await ctx.git.revision(dir, `refs/heads/${branch}`, {
+      signal,
+    });
+    if (commit === undefined) continue;
+    const target = await defaultBranch(ctx, repo, dir, signal);
+    if (await isMerged(ctx, signal, dir, commit, target)) {
+      checked.set(repo, commit);
+    } else {
+      unmerged.push({ repo, branch, target });
+    }
+  }
+  if (unmerged.length) {
+    const key =
+      profile !== undefined &&
+      ctx.config.profiles[profile]?.deleteBranch !== undefined
+        ? `profiles.${profile}.delete-branch`
+        : "project.delete-branch";
+    throw branchesNotMerged(unmerged, key);
+  }
+  return checked;
+}
+
+/**
+ * The branch is an ancestor of `origin/<target>`, or its net change is there
+ * already (a squash merge): a commit with the tree of the branch on top of the
+ * merge base is one that `git cherry` marks with `-`. A branch whose tree is
+ * the tree of the merge base changes nothing, so it counts as merged.
+ */
+async function isMerged(
+  ctx: Pick<Ctx, "git">,
+  signal: AbortSignal,
+  dir: string,
+  head: string,
+  target: string,
+): Promise<boolean> {
+  const { git } = ctx;
+  const upstream = `refs/remotes/origin/${target}`;
+  if ((await git.revision(dir, upstream, { signal })) === undefined) {
+    return false;
+  }
+  if (await git.isAncestor(dir, head, upstream, { signal })) return true;
+  const base = await git.mergeBase(dir, upstream, head, { signal });
+  if (base === undefined) return false;
+  const tree = await git.revision(dir, `${head}^{tree}`, { signal });
+  if (tree === undefined) return false;
+  if (tree === (await git.revision(dir, `${base}^{tree}`, { signal }))) {
+    return true;
+  }
+  const squash = await git.commitTree(dir, tree, base, { signal });
+  return git.cherry(dir, upstream, squash, { signal });
+}
+
+function branchesNotMerged(
+  unmerged: { repo: string; branch: string; target: string }[],
+  key: string,
+): XrError {
+  const lines = unmerged.map(
+    ({ repo, branch, target }) =>
+      `  ${repo}: ${branch} (not in origin/${target})`,
+  );
+  return new XrError({
+    code: "branches-not-merged",
+    message: [
+      `\`${key}\` is \`merged\`, but these branches are not merged:`,
+      ...lines,
+    ].join("\n"),
+    hint: `Merge the branches, or run \`git fetch\` in the repo when they are merged already, then run the command again. To delete them anyway, set \`${key}: all\` (or \`none\` to keep them) in \`.crossrepo/config.local.yaml\`, run the command again, then remove that setting.`,
+    details: {
+      branches: unmerged.map(({ repo, branch }) => ({ repo, branch })),
+    },
+  });
 }
 
 /**

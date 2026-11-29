@@ -1,15 +1,14 @@
 ---
 title: xr project repo remove
-description: Remove the worktree of one or more repos from a live project, keep the branches, and never lose uncommitted work by mistake.
+description: Remove the worktree of one or more repos from a live project, keep or delete the branches as project.delete-branch says, and never lose uncommitted work by mistake.
 ---
 
-`xr project repo remove` takes repos out of a project. It removes the git worktree of each repo, then writes the project record and the project `AGENTS.md` without them. The project and its other repos stay. It keeps the branches, unless you give `--delete-branch`.
+`xr project repo remove` takes repos out of a project. It removes the git worktree of each repo, then writes the project record and the project `AGENTS.md` without them. The project and its other repos stay. It keeps the branches, unless the config key [`project.delete-branch`](../project-remove/#delete-the-branches) says to delete them.
 
 ```sh
 xr project repo remove <repo>...
 xr project repo remove <repo>... --project <project>
 xr project repo remove <repo>... --force
-xr project repo remove <repo>... --delete-branch
 xr project repo remove
 ```
 
@@ -21,8 +20,9 @@ The project is found the same way as in [xr project repo add](../project-repo-ad
 | --- | --- |
 | `<repo>...` | The repos to remove, by their names in the project record. A name given twice counts once. The repos are removed in record order. |
 | `--project <project>` | The project to change: its folder name or its branch. It wins over the current project. |
-| `--force` | Remove the worktrees even when they have uncommitted changes. It skips only that check, and it never deletes an unmerged branch. |
-| `--delete-branch` | After the worktrees are removed, delete the branch of each repo with `git branch -d`. A branch that is not merged stays. |
+| `--force` | Remove the worktrees even when they have uncommitted changes. It skips only that check, not the merged check. |
+
+No option deletes the branches. Set `project.delete-branch` in the config instead: `none` (the default) keeps the branches, `merged` deletes them only when each is merged into `origin/<default branch>`, and `all` deletes them always. It works the same as in [xr project remove](../project-remove/#delete-the-branches), also for the saved profile of the project, which wins over `project.delete-branch`.
 
 ## Pick the repos
 
@@ -35,8 +35,9 @@ The command takes the codebase lock, then runs these checks. None of them change
 1. Each repo is in the project, else `repo-not-found` with the hint `xr project repo list`.
 2. At least one repo stays in the project, else `last-repo`. To remove the whole project, use [xr project remove](../project-remove/).
 3. In each worktree folder that exists, no changed, staged or untracked file that git does not ignore, else `uncommitted-changes`. The hint names the command with `--force`. Commits that are not pushed, stashes and ignored files do not count. `--force` skips this check.
-4. When `pre-repo-remove` or `post-repo-remove` is set, `sh` must be found, else `sh-not-found`.
-5. The `pre-repo-remove` hook runs in the project folder, while the worktrees still exist. A failed line stops the command with `hook-failed`, and nothing changes. `--force` does not skip it.
+4. Only with `project.delete-branch: merged`: the branch of each repo to remove is merged into `origin/<default branch>`, else `branches-not-merged`, also with `--force`. Branches of the repos that stay are not checked.
+5. When `pre-repo-remove` or `post-repo-remove` is set, `sh` must be found, else `sh-not-found`.
+6. The `pre-repo-remove` hook runs in the project folder, while the worktrees still exist. A failed line stops the command with `hook-failed`, and nothing changes. `--force` does not skip it.
 
 A worktree folder that is missing, for example one you deleted by hand, is not a failure. Other folders in the project folder are not checked. The command runs `pre-repo-remove` and `post-repo-remove`, not `pre-remove` or `post-remove`. See the [hooks guide](../../guides/hooks/).
 
@@ -45,7 +46,7 @@ A worktree folder that is missing, for example one you deleted by hand, is not a
 When every check passes, the delete phase runs these steps in this order:
 
 1. **Remove worktree `<repo>`**, one step per repo: `git worktree remove --force`. When the worktree folder is missing, the step runs `git worktree prune` instead, and its step line says `(worktree folder missing)`.
-2. **Delete branch `<repo>`**, one step per repo, only with `--delete-branch`: `git branch -d <branch>`, never `-D`. An unmerged branch stays, with the warning `branch-not-merged`.
+2. **Delete branch `<repo>`**, one step per repo, only when `project.delete-branch` is `merged` or `all`: `git branch -D <branch>`. With `all`, a branch with commits on no remote gets the warning `branch-not-pushed`.
 3. **Write project record**: the record without these repos. The `created` time stays.
 4. **Write AGENTS.md**: only the `## Codebase` and `## Repos` sections of the project `AGENTS.md` change.
 5. One step for each `post-repo-remove` line, in the project folder. A failed or stopped line is a `hook-failed` warning, and the exit code stays 0. When an earlier step fails, `post-repo-remove` does not run.
@@ -82,7 +83,7 @@ feat/login
 }
 ```
 
-A repo with an unmerged branch has `hint`, the `git branch -D` command. `notes` is there only when `xr` ran in a removed folder.
+`notes` is there only when `xr` ran in a removed folder.
 
 ## Errors
 
@@ -96,18 +97,14 @@ A repo with an unmerged branch has `hint`, the `git branch -D` command. `notes` 
 | `repo-not-found` | A repo is not in the project. Nothing changes. |
 | `last-repo` | The command would remove every repo of the project. The hint is `xr project remove`. Nothing changes. |
 | `uncommitted-changes` | A worktree has changed, staged or untracked files. `error.details.worktrees` lists each worktree as `{ "repo", "path", "files" }`. Nothing changes. |
+| `branches-not-merged` | `project.delete-branch` is `merged`, and the branch of a repo to remove is not merged. `error.details.branches` lists them as `{ "repo", "branch" }`. Nothing changes. |
+| `no-default-branch` | `project.delete-branch` is `merged`, and a repo to remove has no default branch. Nothing changes. |
 | `sh-not-found` | `pre-repo-remove` or `post-repo-remove` is set, and Windows has no Git for Windows `sh.exe`. Nothing changes. |
 | `hook-failed` | A `pre-repo-remove` line failed or timed out. `error.details` has `command`, `exitCode`, `timedOut` and `hookOutput.lines`. Nothing changes. |
 | `git-failed` | A git command failed. In the delete phase, `error.details.leftovers` lists what is left. |
 | `lock-held` | Another `xr` command holds the lock of this codebase. Nothing changes. |
 | `interrupted` | You pressed Ctrl-C, or Ctrl-C or Escape in a picker. In the delete phase, `error.details.leftovers` lists what is left. The exit code is 130. |
 
-Warning codes, in `warnings`:
-
-| Code | When |
-| --- | --- |
-| `branch-not-merged` | `--delete-branch` kept a branch that git says is not merged. The hint has the `git branch -D` command. The exit code stays 0. |
-| `invalid-project-record` | The record of another project is not valid. That project is skipped. |
-| `hook-failed` | A `post-repo-remove` line failed, timed out, or was stopped by Ctrl-C. The repos are removed. The hint starts with "The repo web is removed." or "The repos web, docs are removed." and names the failed or stopped line and every line after it. `lines` has the last 20 lines of the output, when the line printed any. The exit code stays 0. |
+Warning codes: `branch-not-pushed`, `profile-not-found` for a saved profile the config no longer has, and `invalid-project-record` for another project that the lookup skips, as in [xr project remove](../project-remove/#errors). Also `hook-failed`: a `post-repo-remove` line failed, timed out, or was stopped by Ctrl-C. The repos are removed. The hint starts with "The repo web is removed." or "The repos web, docs are removed." and names the failed or stopped line and every line after it. `lines` has the last 20 lines of the output, when the line printed any. The exit code stays 0.
 
 See [Output and errors](../../output/) for the exit codes.

@@ -4,7 +4,7 @@ import { basename, isAbsolute, join, resolve } from "node:path";
 import { createGit } from "../../../src/adapters/git/index.ts";
 import { GitError } from "../../../src/errors/index.ts";
 import { git, makeRepos, pushCommit } from "../../helpers/git.ts";
-import { type Isolation, isolate } from "../../helpers/isolate.ts";
+import { type Isolation, isolate, writeFile } from "../../helpers/isolate.ts";
 
 let iso: Isolation;
 let root: string;
@@ -35,15 +35,34 @@ function upstreamOf(dir: string, branch: string): string | undefined {
 }
 
 describe("createGit fetch", () => {
-  test("fetches origin and streams git output to stderr", async () => {
+  test("fetches origin and streams nothing by default", async () => {
     pushCommit(origin, { branch: "main" });
     let streamed = "";
-    await adapter((text) => {
-      streamed += text;
+    await createGit({
+      interactive: false,
+      env: { ...process.env },
+      stderr: (text) => {
+        streamed += text;
+      },
+      progress: true,
     }).fetch(repo);
     expect(git(repo, "rev-parse", "origin/main").trim()).toBe(
       git(origin, "rev-parse", "main").trim(),
     );
+    expect(streamed).toBe("");
+  });
+
+  test("verbose: streams git output to stderr", async () => {
+    pushCommit(origin, { branch: "main" });
+    let streamed = "";
+    await createGit({
+      interactive: false,
+      env: { ...process.env },
+      stderr: (text) => {
+        streamed += text;
+      },
+      verbose: true,
+    }).fetch(repo);
     expect(streamed).toMatch(/main +-> origin\/main/);
   });
 
@@ -83,6 +102,107 @@ describe("createGit branches", () => {
     ).toBeInstanceOf(GitError);
     await g.branchDelete(repo, "unmerged", { force: true });
     expect(await g.localBranchExists(repo, "unmerged")).toBe(false);
+  });
+});
+
+describe("createGit merged and unpushed checks", () => {
+  /** Makes `branch` from main with one commit that adds `file`; gives the commit. */
+  function branchWithFile(branch: string, file: string): string {
+    git(repo, "checkout", "--quiet", "-b", branch);
+    writeFile(join(repo, file), `${file}\n`);
+    git(repo, "add", "--", file);
+    git(repo, "commit", "--quiet", "-m", `add ${file}`);
+    git(repo, "checkout", "--quiet", "main");
+    return git(repo, "rev-parse", `refs/heads/${branch}`).trim();
+  }
+
+  test("revision gives the commit of a ref, or undefined when it is missing", async () => {
+    const commit = branchWithFile("feat/x", "x.txt");
+    const g = adapter();
+    expect(await g.revision(repo, "refs/heads/feat/x")).toBe(commit);
+    expect(await g.revision(repo, "refs/heads/nope")).toBeUndefined();
+  });
+
+  test("isAncestor: true for a branch with no own commits, false for one ahead", async () => {
+    git(repo, "branch", "same");
+    branchWithFile("ahead", "a.txt");
+    const g = adapter();
+    expect(
+      await g.isAncestor(repo, "refs/heads/same", "refs/remotes/origin/main"),
+    ).toBe(true);
+    expect(
+      await g.isAncestor(repo, "refs/heads/ahead", "refs/remotes/origin/main"),
+    ).toBe(false);
+  });
+
+  test("isAncestor of a missing ref is a GitError", async () => {
+    expect(
+      await adapter()
+        .isAncestor(repo, "refs/heads/nope", "refs/remotes/origin/main")
+        .catch((thrown: unknown) => thrown),
+    ).toBeInstanceOf(GitError);
+  });
+
+  test("mergeBase gives the fork commit, or undefined with no common history", async () => {
+    const main = git(repo, "rev-parse", "HEAD").trim();
+    branchWithFile("feat/x", "x.txt");
+    git(repo, "checkout", "--quiet", "--orphan", "lonely");
+    git(repo, "commit", "--quiet", "--allow-empty", "-m", "alone");
+    git(repo, "checkout", "--quiet", "main");
+    const g = adapter();
+    expect(await g.mergeBase(repo, "refs/remotes/origin/main", "feat/x")).toBe(
+      main,
+    );
+    expect(
+      await g.mergeBase(repo, "refs/remotes/origin/main", "lonely"),
+    ).toBeUndefined();
+  });
+
+  test("commitTree makes a commit of the tree on the parent, also with no git identity", async () => {
+    const base = git(repo, "rev-parse", "HEAD").trim();
+    branchWithFile("feat/x", "x.txt");
+    writeFile(join(iso.home, ".gitconfig"), "[user]\n\tuseConfigOnly = true\n");
+    const tree = git(repo, "rev-parse", "refs/heads/feat/x^{tree}").trim();
+    const commit = await adapter().commitTree(repo, tree, base);
+    expect(git(repo, "rev-parse", `${commit}^{tree}`).trim()).toBe(tree);
+    expect(git(repo, "rev-parse", `${commit}^`).trim()).toBe(base);
+    expect(git(repo, "branch", "--contains", commit).trim()).toBe("");
+  });
+
+  test("cherry: true when a change is on upstream already, false when not", async () => {
+    const base = git(repo, "rev-parse", "HEAD").trim();
+    const work = join(iso.root, "work");
+    git(iso.root, "clone", "--quiet", origin, work);
+    writeFile(join(work, "s.txt"), "s.txt\n");
+    git(work, "add", "s.txt");
+    git(work, "commit", "--quiet", "-m", "squash of feat/s");
+    git(work, "push", "--quiet", "origin", "main");
+    git(repo, "fetch", "--quiet", "origin");
+    branchWithFile("feat/s", "s.txt");
+    branchWithFile("feat/n", "n.txt");
+    const g = adapter();
+    const squash = await g.commitTree(
+      repo,
+      git(repo, "rev-parse", "refs/heads/feat/s^{tree}").trim(),
+      base,
+    );
+    const open = await g.commitTree(
+      repo,
+      git(repo, "rev-parse", "refs/heads/feat/n^{tree}").trim(),
+      base,
+    );
+    expect(await g.cherry(repo, "refs/remotes/origin/main", squash)).toBe(true);
+    expect(await g.cherry(repo, "refs/remotes/origin/main", open)).toBe(false);
+  });
+
+  test("unpushedCommits lists the commits of a branch that are on no remote", async () => {
+    git(repo, "branch", "same");
+    const commit = branchWithFile("feat/x", "x.txt");
+    const g = adapter();
+    expect(await g.unpushedCommits(repo, "same")).toEqual([]);
+    expect(await g.unpushedCommits(repo, "feat/x")).toEqual([commit]);
+    git(repo, "push", "--quiet", "origin", "feat/x");
+    expect(await g.unpushedCommits(repo, "feat/x")).toEqual([]);
   });
 });
 

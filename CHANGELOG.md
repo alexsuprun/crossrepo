@@ -1,5 +1,35 @@
 # crossrepo
 
+## 0.6.0
+
+### Minor Changes
+
+- [#134](https://github.com/alexsuprun/crossrepo/pull/134) [`af5365d`](https://github.com/alexsuprun/crossrepo/commit/af5365da9102bee9cc2009de5027daf5d2ee8e8d) Thanks [@alexsuprun](https://github.com/alexsuprun)! - **Breaking:** remove the `--delete-branch` flag of `xr project remove` and `xr project repo remove`. A command that still passes it fails with a usage error (exit code 2). Set the new config key `project.delete-branch` instead, for example in `.crossrepo/config.local.yaml`. Its values are `none` (the default: keep the branches), `merged` and `all`. It works at every config level and in `profiles.<name>`, and the saved profile of a project wins. With `merged`, the remove first checks that each project branch is merged into `origin/<default branch>`, also after a squash merge, and else stops with the new error `branches-not-merged` before `pre-remove` and before anything is removed; `--force` does not skip this check. With `merged` and `all`, `xr` deletes the branches with `git branch -D`. With `all`, a deleted branch that had commits on no remote gives the new warning `branch-not-pushed` with the command to restore it. The warning `branch-not-merged` is gone.
+
+- [#135](https://github.com/alexsuprun/crossrepo/pull/135) [`0e657ee`](https://github.com/alexsuprun/crossrepo/commit/0e657ee07aabb8637e7a28d8742faf7d248452f7) Thanks [@alexsuprun](https://github.com/alexsuprun)! - Add `xr upgrade`. It finds the package manager that installed the running `xr` (`npm i -g` or `bun add -g`), asks it for the latest published version, and installs exactly that version with it. It never downgrades and never asks. `xr upgrade --check` only prints the current and the latest version. `bunx`, `npx`, a project `node_modules` and a source checkout fail with the new error `upgrade-unsupported-install`; the new errors `package-manager-not-found` and `upgrade-failed` cover a missing package manager and a failed lookup or install.
+
+### Patch Changes
+
+- [#137](https://github.com/alexsuprun/crossrepo/pull/137) [`29cbc16`](https://github.com/alexsuprun/crossrepo/commit/29cbc16c8560cd48fc20d731a9ebcb0124c4cca9) Thanks [@alexsuprun](https://github.com/alexsuprun)! - `xr project sync` and `xr project create` no longer print git's fetch output. `xr project sync` now gets one short line per repo, as `xr codebase pull` does. An ok repo that got new commits now shows the count, such as `✓ web: fast-forwarded to origin/main, 3 new commits` or `✓ api: merged origin/main, 1 new commit`; the JSON `message` changes the same way. Use the global `--verbose` flag to see git's fetch output as before; with `--json`, git's output is never shown.
+
+## 0.5.0
+
+### Minor Changes
+
+- [#130](https://github.com/alexsuprun/crossrepo/pull/130) [`435af20`](https://github.com/alexsuprun/crossrepo/commit/435af20afddea5dac13824cdb36b135e36f07d02) Thanks [@alexsuprun](https://github.com/alexsuprun)! - Add project profiles. A `profiles.<name>` key in the config holds the same keys as `project`: the 4 hook lists and `vars`. `xr project create --profile <name>` puts that profile on top of `project`: profile `vars` merge over `project.vars`, and a hook list that the profile sets replaces the `project` list. The project record saves the name as `profile:`, and `xr project remove` uses that profile. An unknown name is the new error `profile-not-found`; in `xr project remove` it is a warning, and the `project` hooks run. A `CROSSREPO_` name in the `vars` of the profile in use is `reserved-var-name`; a bad name in another profile blocks nothing, and `xr codebase doctor` reports every profile.
+
+## 0.4.4
+
+### Patch Changes
+
+- [#127](https://github.com/alexsuprun/crossrepo/pull/127) [`d53f574`](https://github.com/alexsuprun/crossrepo/commit/d53f574f4b1b32cb189a38b23dc5ead052dfb2d1) Thanks [@alexsuprun](https://github.com/alexsuprun)! - `xr codebase pull` no longer prints git's own output. Each repo now gets one short line, such as `✓ api: 3 new commits`, `✓ web: up to date`, or `✗ cli: <git error>` with its hint. In JSON, the `message` of an `ok` repo is `N new commits`, `1 new commit` or `up to date`. Use the global `--verbose` flag to see git's full output as before; with `--json`, git's output is never shown.
+
+## 0.4.3
+
+### Patch Changes
+
+- [#124](https://github.com/alexsuprun/crossrepo/pull/124) [`d7dc31b`](https://github.com/alexsuprun/crossrepo/commit/d7dc31b2814e50b29511b5861f292c9a70d4a3a5) Thanks [@alexsuprun](https://github.com/alexsuprun)! - Update bundled dependencies.
+
 ## 0.4.2
 
 ### Patch Changes

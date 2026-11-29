@@ -29,10 +29,11 @@ export interface Git {
   clone(url: string, dest: string, options?: GitCallOptions): Promise<void>;
   /**
    * `git -C <dir> pull --ff-only --no-rebase` on the checked-out branch, from its
-   * upstream: it never rebases or makes a merge commit (D35). git's stderr goes
-   * to the `stderr` option as it comes; a failure is a `GitError` with its end.
+   * upstream: it never rebases or makes a merge commit (D35). Gives the number of
+   * commits HEAD moved forward. git's output goes to the `stderr` option as it
+   * comes only with `verbose`; a failure is a `GitError` with its end.
    */
-  pull(dir: string, options?: GitCallOptions): Promise<void>;
+  pull(dir: string, options?: GitCallOptions): Promise<{ newCommits: number }>;
   /**
    * What a delete of the repo at `dir` would lose (D45). Reads only: it never
    * changes the repo, not even the index.
@@ -44,8 +45,9 @@ export interface Git {
    */
   uncommittedFiles(dir: string, options?: GitCallOptions): Promise<string[]>;
   /**
-   * `git -C <dir> fetch origin`. git's output goes to the `stderr` option as it
-   * comes; a failure is a `GitError` with its end.
+   * `git -C <dir> fetch origin`. With `verbose`, git's output goes to the
+   * `stderr` option as it comes; else nothing shows. A failure is a `GitError`
+   * with the end of git's stderr.
    */
   fetch(dir: string, options?: GitCallOptions): Promise<void>;
   /** `git worktree list --porcelain`: each worktree, the main one first, with its branch when one is checked out. */
@@ -87,6 +89,49 @@ export interface Git {
     branch: string,
     options: GitCallOptions & { force: boolean },
   ): Promise<void>;
+  /** The object name of `ref` (`git rev-parse --verify`), or `undefined` when it is missing. */
+  revision(
+    dir: string,
+    ref: string,
+    options?: GitCallOptions,
+  ): Promise<string | undefined>;
+  /** `git merge-base --is-ancestor <commit> <of>`. A missing ref is a `GitError`. */
+  isAncestor(
+    dir: string,
+    commit: string,
+    of: string,
+    options?: GitCallOptions,
+  ): Promise<boolean>;
+  /** `git merge-base <a> <b>`, or `undefined` when they have no common history. */
+  mergeBase(
+    dir: string,
+    a: string,
+    b: string,
+    options?: GitCallOptions,
+  ): Promise<string | undefined>;
+  /**
+   * `git commit-tree <tree> -p <parent>` with a fixed identity and no signing:
+   * a commit that no ref points to, so git gc removes it later. Gives its hash.
+   */
+  commitTree(
+    dir: string,
+    tree: string,
+    parent: string,
+    options?: GitCallOptions,
+  ): Promise<string>;
+  /** `git cherry <upstream> <head>` marks a commit with `-`: its change is already on `upstream`. */
+  cherry(
+    dir: string,
+    upstream: string,
+    head: string,
+    options?: GitCallOptions,
+  ): Promise<boolean>;
+  /** `git rev-list refs/heads/<branch> --not --remotes`: the commits of `branch` on no remote. */
+  unpushedCommits(
+    dir: string,
+    branch: string,
+    options?: GitCallOptions,
+  ): Promise<string[]>;
   /** The branch checked out in the worktree at `dir`, or `undefined` for a detached HEAD. */
   currentBranch(
     dir: string,
@@ -111,7 +156,13 @@ export interface Git {
  */
 export type MergeResult =
   | { result: "up-to-date"; stashKept: boolean }
-  | { result: "merged"; fastForward: boolean; stashKept: boolean }
+  | {
+      result: "merged";
+      fastForward: boolean;
+      /** The commits of the ref that were not on the branch before the merge. */
+      newCommits: number;
+      stashKept: boolean;
+    }
   | { result: "conflict"; files: string[]; stashKept: boolean };
 
 /** One worktree of a repo. */
@@ -142,10 +193,12 @@ export interface CreateGitOptions {
   /** When false, git may never wait for a password or a prompt. */
   interactive: boolean;
   env: Readonly<Record<string, string | undefined>>;
-  /** Gets git's live stderr of `clone`, `pull` and `fetch`. Default: the process stderr. */
+  /** Gets git's live stderr of `clone`, `fetch`, and `pull` with `verbose`. Default: the process stderr. */
   stderr?: (text: string) => void;
-  /** Adds `--progress` to `clone`, `pull` and `fetch`; set it only when the process stderr is a TTY. */
+  /** Adds `--progress` to `clone`, `fetch`, and `pull` with `verbose`; set it only when the process stderr is a TTY. */
   progress?: boolean;
+  /** Shows git's output of `pull`. Default: `pull` keeps it for its `GitError` only. */
+  verbose?: boolean;
 }
 
 const MIN_VERSION = [2, 27] as const;
@@ -168,6 +221,7 @@ export function createGit({
   env,
   stderr = (text) => process.stderr.write(text),
   progress = false,
+  verbose = false,
 }: CreateGitOptions): Git {
   const gitEnv = buildEnv(env, interactive);
 
@@ -261,12 +315,13 @@ export function createGit({
 
   /**
    * Runs git with stderr streamed to `stderr`, unlike the buffered `exec`. With
-   * `showStdout`, git's stdout goes to `stderr` too, but is not kept.
+   * `showStdout`, git's stdout goes to `stderr` too, but is not kept. With
+   * `show: false`, nothing goes to `stderr`; the end of git's stderr is still kept.
    */
   function stream(
     args: readonly string[],
     signal?: AbortSignal,
-    showStdout = false,
+    { showStdout = false, show = true } = {},
   ): Promise<Result> {
     return new Promise((resolve, reject) => {
       const stopped = (message: string) =>
@@ -292,7 +347,7 @@ export function createGit({
       child.stdout?.on("data", (chunk: string) => stderr(chunk));
       child.stderr?.setEncoding("utf8");
       child.stderr?.on("data", (chunk: string) => {
-        stderr(chunk);
+        if (show) stderr(chunk);
         kept = (kept + chunk).slice(-KEPT_STDERR);
       });
       child.on("error", (error) => {
@@ -391,6 +446,7 @@ export function createGit({
       }
     },
     async pull(dir, options) {
+      const signal = options?.signal;
       await checkVersion();
       const args = [
         "-C",
@@ -398,14 +454,15 @@ export function createGit({
         "pull",
         "--ff-only",
         "--no-rebase",
-        ...(progress ? ["--progress"] : []),
+        ...(progress && verbose ? ["--progress"] : []),
       ];
+      // `undefined` for an unborn branch.
+      const before = await revision(dir, "HEAD", signal);
       // The merge summary, such as `Already up to date.`, is on git's stdout.
-      const { exitCode, stderr: text } = await stream(
-        args,
-        options?.signal,
-        true,
-      );
+      const { exitCode, stderr: text } = await stream(args, signal, {
+        showStdout: verbose,
+        show: verbose,
+      });
       if (exitCode !== 0) {
         throw new GitError({
           args,
@@ -413,6 +470,10 @@ export function createGit({
           stderr: withoutProgress(text, FETCH_REPORT),
         });
       }
+      // No signal from here: a Ctrl-C now must not turn a done pull into a failure.
+      const after = await revision(dir, "HEAD");
+      if (after === undefined || after === before) return { newCommits: 0 };
+      return { newCommits: await countNew(dir, before, after) };
     },
     async lossCheck(dir, options) {
       const signal = options?.signal;
@@ -461,10 +522,12 @@ export function createGit({
         "-C",
         dir,
         "fetch",
-        ...(progress ? ["--progress"] : []),
+        ...(progress && verbose ? ["--progress"] : []),
         "origin",
       ];
-      const { exitCode, stderr: text } = await stream(args, options?.signal);
+      const { exitCode, stderr: text } = await stream(args, options?.signal, {
+        show: verbose,
+      });
       if (exitCode !== 0) {
         throw new GitError({
           args,
@@ -514,6 +577,50 @@ export function createGit({
         signal,
       );
     },
+    async revision(dir, ref, options) {
+      return revision(dir, ref, options?.signal);
+    },
+    async isAncestor(dir, commit, of, options) {
+      await checkVersion();
+      const args = ["-C", dir, "merge-base", "--is-ancestor", commit, of];
+      const { exitCode, stderr } = await exec(args, options?.signal);
+      if (exitCode === 0) return true;
+      if (exitCode === 1) return false;
+      throw new GitError({ args, exitCode, stderr });
+    },
+    async mergeBase(dir, a, b, options) {
+      // Exit 1: no common history.
+      return read(["-C", dir, "merge-base", a, b], options?.signal);
+    },
+    async commitTree(dir, tree, parent, options) {
+      // A fixed identity, so a repo with no `user.name` works too.
+      const text = await output(
+        [
+          ...["-C", dir, "-c", "user.name=xr", "-c", "user.email=xr@localhost"],
+          ...["commit-tree", "--no-gpg-sign", tree],
+          ...["-p", parent, "-m", "xr merged check"],
+        ],
+        options?.signal,
+      );
+      return text.trim();
+    },
+    async cherry(dir, upstream, head, options) {
+      const text = await output(
+        ["-C", dir, "cherry", upstream, head],
+        options?.signal,
+      );
+      return lines(text).some((line) => line.startsWith("-"));
+    },
+    async unpushedCommits(dir, branch, options) {
+      const text = await output(
+        [
+          ...["-C", dir, "rev-list", `refs/heads/${branch}`],
+          ...["--not", "--remotes", "--"],
+        ],
+        options?.signal,
+      );
+      return lines(text);
+    },
     async currentBranch(dir, options) {
       // Exit 1 with --quiet: HEAD is detached. No `--short`: it gives
       // `heads/<b>` when a tag has the same name.
@@ -549,9 +656,21 @@ export function createGit({
       const headAfter = await revision(dir, "HEAD");
       if (headAfter === headBefore) return { result: "up-to-date", stashKept };
       const fastForward = headAfter === (await revision(dir, ref));
-      return { result: "merged", fastForward, stashKept };
+      const newCommits = await countNew(dir, headBefore, ref);
+      return { result: "merged", fastForward, newCommits, stashKept };
     },
   };
+
+  /** The commits of `to` that are not in `from`; all of them for an unborn `from`. */
+  async function countNew(
+    dir: string,
+    from: string | undefined,
+    to: string,
+  ): Promise<number> {
+    const range = from === undefined ? to : `${from}..${to}`;
+    const count = await output(["-C", dir, "rev-list", "--count", range, "--"]);
+    return Number.parseInt(count, 10);
+  }
 
   async function unmerged(
     dir: string,

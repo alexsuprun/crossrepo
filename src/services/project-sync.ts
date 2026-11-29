@@ -3,7 +3,7 @@ import type { Ctx, RepoResult } from "../domain/ctx.ts";
 import { GitError, XrError } from "../errors/index.ts";
 import { defaultBranch } from "./default-branch.ts";
 import type { ProjectEntry } from "./projects.ts";
-import { gitMessage, pullHint } from "./pull.ts";
+import { commitCount, gitMessage, pullHint } from "./pull.ts";
 
 /** The hint of `repos-failed` for `xr project sync`. */
 export const SYNC_FAILED_HINT =
@@ -125,9 +125,7 @@ export function syncRepo(
         message:
           merge.result === "up-to-date"
             ? "up to date"
-            : merge.fastForward
-              ? `fast-forwarded to ${ref}`
-              : `merged ${ref}`,
+            : `${merge.fastForward ? "fast-forwarded to" : "merged"} ${ref}, ${commitCount(merge.newCommits)}`,
       };
     } catch (error) {
       if (!(error instanceof GitError)) throw error;

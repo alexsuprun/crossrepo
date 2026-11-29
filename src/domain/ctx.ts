@@ -1,5 +1,6 @@
 import type { XrError } from "../errors/index.ts";
 import type { LiveEvent, Report } from "./report.ts";
+import type { PackageManager } from "./upgrade.ts";
 
 export type DiscoveryKind = "none" | "codebase" | "project" | "broken-project";
 
@@ -58,9 +59,32 @@ export interface ConfigView {
   postRepoRemove: string[];
   /** The merged `project.vars`; numbers and booleans are text already. */
   vars: Record<string, string>;
+  /** The merged `project.delete-branch`; `none` when not set. */
+  deleteBranch: DeleteBranchMode;
+  /** The merged `profiles`, by name. */
+  profiles: Record<string, ProfileView>;
   /** The keys of any level that the schema does not know, with the files that set them. */
   unknownKeys: UnknownConfigKey[];
 }
+
+/** One merged profile. A hook list the profile does not set is `undefined`. */
+export type ProfileView = Partial<
+  Pick<
+    ConfigView,
+    | "preCreate"
+    | "postCreate"
+    | "preRemove"
+    | "postRemove"
+    | "vars"
+    | "deleteBranch"
+  >
+>;
+
+/**
+ * `project.delete-branch`: keep the project branches (`none`), delete them only
+ * when each is merged into `origin/<default branch>` (`merged`), or always (`all`).
+ */
+export type DeleteBranchMode = "none" | "merged" | "all";
 
 /** A config key the schema does not know (D56). */
 export interface UnknownConfigKey {
@@ -116,8 +140,11 @@ export interface CtxGit {
   ): Promise<string | undefined>;
   /** `git clone -- <url> <dest>`, with the URL as given. git's output goes to stderr. */
   clone(url: string, dest: string, options?: GitCallOptions): Promise<void>;
-  /** `git -C <dir> pull --ff-only --no-rebase` on the checked-out branch. git's output goes to stderr. */
-  pull(dir: string, options?: GitCallOptions): Promise<void>;
+  /**
+   * `git -C <dir> pull --ff-only --no-rebase` on the checked-out branch. Gives the
+   * number of commits HEAD moved forward. git's output goes to stderr only with verbose.
+   */
+  pull(dir: string, options?: GitCallOptions): Promise<{ newCommits: number }>;
   /** Uncommitted and untracked files, unpushed commits per local branch, and stashes. Reads only. */
   lossCheck(
     dir: string,
@@ -129,7 +156,7 @@ export interface CtxGit {
   }>;
   /** Changed, staged and untracked files that are not ignored, in the one worktree at `dir` (D36). Reads only. */
   uncommittedFiles(dir: string, options?: GitCallOptions): Promise<string[]>;
-  /** `git -C <dir> fetch origin`. git's output goes to stderr. */
+  /** `git -C <dir> fetch origin`. git's output shows on stderr only with `verbose`. */
   fetch(dir: string, options?: GitCallOptions): Promise<void>;
   /** Each worktree of the repo, the main one first, with its branch when one is checked out. */
   worktreeList(
@@ -171,6 +198,49 @@ export interface CtxGit {
     branch: string,
     options: GitCallOptions & { force: boolean },
   ): Promise<void>;
+  /** The object name of `ref` (`git rev-parse --verify`), or `undefined` when it is missing. */
+  revision(
+    dir: string,
+    ref: string,
+    options?: GitCallOptions,
+  ): Promise<string | undefined>;
+  /** `git merge-base --is-ancestor <commit> <of>`. A missing ref is a `GitError`. */
+  isAncestor(
+    dir: string,
+    commit: string,
+    of: string,
+    options?: GitCallOptions,
+  ): Promise<boolean>;
+  /** `git merge-base <a> <b>`, or `undefined` when they have no common history. */
+  mergeBase(
+    dir: string,
+    a: string,
+    b: string,
+    options?: GitCallOptions,
+  ): Promise<string | undefined>;
+  /**
+   * `git commit-tree <tree> -p <parent>` with a fixed identity: a commit that no
+   * ref points to. Gives its hash.
+   */
+  commitTree(
+    dir: string,
+    tree: string,
+    parent: string,
+    options?: GitCallOptions,
+  ): Promise<string>;
+  /** `git cherry <upstream> <head>` marks a commit with `-`: its change is already on `upstream`. */
+  cherry(
+    dir: string,
+    upstream: string,
+    head: string,
+    options?: GitCallOptions,
+  ): Promise<boolean>;
+  /** The commits of the local `branch` that are on no remote-tracking branch. */
+  unpushedCommits(
+    dir: string,
+    branch: string,
+    options?: GitCallOptions,
+  ): Promise<string[]>;
   /** The checked-out branch, or `undefined` for a detached HEAD. */
   currentBranch(
     dir: string,
@@ -190,7 +260,13 @@ export interface CtxGit {
 /** What `mergeAutostash` did; `stashKept`: the uncommitted changes stay in `git stash list`. */
 export type MergeResult =
   | { result: "up-to-date"; stashKept: boolean }
-  | { result: "merged"; fastForward: boolean; stashKept: boolean }
+  | {
+      result: "merged";
+      fastForward: boolean;
+      /** The commits of the ref that were not on the branch before the merge. */
+      newCommits: number;
+      stashKept: boolean;
+    }
   | { result: "conflict"; files: string[]; stashKept: boolean };
 
 /** Where the branch of a new worktree comes from (D37). */
@@ -275,6 +351,30 @@ export interface CtxProcesses {
   cwds(signal?: AbortSignal): Promise<ProcessCwd[] | null>;
 }
 
+/**
+ * The installer adapter: the only code that runs `npm` or `bun`, for `xr upgrade`.
+ * An aborted `signal` stops the child, and the call fails with `upgrade-failed`.
+ */
+export interface CtxInstaller {
+  /** The path of the running `xr` script as started (`process.argv[1]`), or `undefined`. */
+  readonly script: string | undefined;
+  /** The bun install folder: `$BUN_INSTALL`, else `~/.bun`. */
+  readonly bunRoot: string;
+  /** `npm root -g`. Throws `package-manager-not-found` or `upgrade-failed`. */
+  npmRoot(signal?: AbortSignal): Promise<string>;
+  /** The latest published `x.y.z` of crossrepo. Throws `package-manager-not-found` or `upgrade-failed`. */
+  latestVersion(manager: PackageManager, signal?: AbortSignal): Promise<string>;
+  /**
+   * Installs `crossrepo@<version>` globally; live output goes to stderr. Throws as
+   * `latestVersion`, and `internal` for a `version` that is not `x.y.z`, with nothing run.
+   */
+  install(
+    manager: PackageManager,
+    version: string,
+    signal?: AbortSignal,
+  ): Promise<void>;
+}
+
 /** The one plain object `cli` builds for each run (AD-1). Commands do all I/O through it. */
 export interface Ctx {
   out: { emit(event: LiveEvent): void };
@@ -295,6 +395,9 @@ export interface Ctx {
   stepDelayMs?: number;
   hooks: CtxHooks;
   processes: CtxProcesses;
+  installer: CtxInstaller;
+  /** The version of the running `xr`, as `xr --version` prints it. */
+  version: string;
   /** The env `xr` got; hooks inherit it. */
   env: Readonly<Record<string, string | undefined>>;
   /** `process.platform`, or a fixed one in tests. */

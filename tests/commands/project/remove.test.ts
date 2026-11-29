@@ -225,7 +225,8 @@ describe("xr project remove: success", () => {
   });
 
   test("text mode: the step lines in delete order, then the Report", async () => {
-    const result = await run([...REMOVE, "feat--login", "--delete-branch"]);
+    writeConfig("project:\n  delete-branch: merged\n");
+    const result = await run([...REMOVE, "feat--login"]);
     expect(result.code).toBe(0);
     const order = [
       "✓ Remove worktree api",
@@ -323,79 +324,232 @@ describe("xr project remove: success", () => {
   });
 });
 
-describe("xr project remove --delete-branch", () => {
-  test("merged branches: deleted with git branch -d", async () => {
-    const result = await json([...REMOVE, "feat--login", "--delete-branch"]);
+describe("xr project remove with project.delete-branch", () => {
+  const localFile = () => join(codebase, ".crossrepo", "config.local.yaml");
+  const userFile = () => join(iso.home, ".crossrepo", "config.yaml");
+  /** Commits a new file in the worktree of `repo`; gives the commit. */
+  const commitIn = (repo: string, file = "x.txt", text = "x\n") => {
+    const dir = join(login, repo);
+    writeFile(join(dir, file), text);
+    git(dir, "add", "--", file);
+    git(dir, "commit", "--quiet", "-m", `add ${file}`);
+    return git(dir, "rev-parse", "HEAD").trim();
+  };
+  /** Puts the same change as a new commit on origin main, as a squash merge does, and fetches it. */
+  const squashToOrigin = (repo: string, file = "x.txt", text = "x\n") => {
+    const work = join(iso.root, `squash-${repo}`);
+    git(iso.root, "clone", "--quiet", remotes[repo] as string, work);
+    writeFile(join(work, "other.txt"), "other\n");
+    git(work, "add", "other.txt");
+    git(work, "commit", "--quiet", "-m", "other");
+    writeFile(join(work, file), text);
+    git(work, "add", "--", file);
+    git(work, "commit", "--quiet", "-m", "squash");
+    git(work, "push", "--quiet", "origin", "main");
+    git(join(codebase, repo), "fetch", "--quiet", "origin");
+  };
+  const deleteBranch = (mode: string) =>
+    writeFile(localFile(), `project:\n  delete-branch: ${mode}\n`);
+  const deleted = (repo: string) => ({
+    repo,
+    status: "ok",
+    message: "worktree removed, branch deleted",
+    branchDeleted: true,
+  });
+
+  test("none: the branches are kept, the output as with no key", async () => {
+    deleteBranch("none");
+    const result = await json([...REMOVE, "feat--login"]);
     expect(result.code).toBe(0);
-    expect(result.data.repos).toEqual(
-      ["api", "web"].map((repo) => ({
-        repo,
-        status: "ok",
-        message: "worktree removed, branch deleted",
-        branchDeleted: true,
-      })),
-    );
+    expect(result.data.repos).toEqual([kept("api"), kept("web")]);
+    expect(state()).toEqual(removedState());
+  });
+
+  test("merged, branches with no own commits: deleted", async () => {
+    deleteBranch("merged");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(0);
+    expect(result.data.warnings).toEqual([]);
+    expect(result.data.repos).toEqual([deleted("api"), deleted("web")]);
     expect(branches("api")).toEqual(["main"]);
     expect(branches("web")).toEqual(["main"]);
   });
 
-  test("an unmerged branch: kept, a branch-not-merged warning with a branch -D hint, exit 0", async () => {
-    git(join(login, "api"), "commit", "--quiet", "--allow-empty", "-m", "new");
-    const result = await json([...REMOVE, "feat--login", "--delete-branch"]);
+  test("merged, a branch that origin/main has (fast-forward): deleted", async () => {
+    deleteBranch("merged");
+    commitIn("api");
+    git(join(login, "api"), "push", "--quiet", "origin", "HEAD:main");
+    git(join(codebase, "api"), "fetch", "--quiet", "origin");
+    const result = await json([...REMOVE, "feat--login"]);
     expect(result.code).toBe(0);
-    const hint = `git -C "${join(codebase, "api")}" branch -D feat/login`;
-    expect(result.data.repos).toEqual([
-      {
+    expect(result.data.repos[0]).toEqual(deleted("api"));
+    expect(branches("api")).toEqual(["main"]);
+  });
+
+  test("merged, a squash-merged branch: deleted with -D", async () => {
+    deleteBranch("merged");
+    commitIn("api");
+    squashToOrigin("api");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(0);
+    expect(result.data.ok).toBe(true);
+    expect(result.data.warnings).toEqual([]);
+    expect(result.data.repos).toEqual([deleted("api"), deleted("web")]);
+    expect(branches("api")).toEqual(["main"]);
+  });
+
+  test("merged, a squash-merged branch with two commits: deleted", async () => {
+    deleteBranch("merged");
+    commitIn("api", "a.txt", "a\n");
+    commitIn("api", "b.txt", "b\n");
+    const work = join(iso.root, "squash2");
+    git(iso.root, "clone", "--quiet", remotes.api as string, work);
+    writeFile(join(work, "other.txt"), "other\n");
+    git(work, "add", "other.txt");
+    git(work, "commit", "--quiet", "-m", "other");
+    writeFile(join(work, "a.txt"), "a\n");
+    writeFile(join(work, "b.txt"), "b\n");
+    git(work, "add", "a.txt", "b.txt");
+    git(work, "commit", "--quiet", "-m", "squash");
+    git(work, "push", "--quiet", "origin", "main");
+    git(join(codebase, "api"), "fetch", "--quiet", "origin");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(0);
+    expect(result.data.repos).toEqual([deleted("api"), deleted("web")]);
+    expect(branches("api")).toEqual(["main"]);
+    expect(branches("web")).toEqual(["main"]);
+  });
+
+  test("merged, a pre-remove hook that commits to the branch: the branch stays, its step is a leftover", async () => {
+    deleteBranch("merged");
+    preRemove(["git -C api commit --quiet --allow-empty -m late"]);
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(1);
+    expect(result.data.error.code).toBe("branches-not-merged");
+    expect(
+      result.data.error.details.leftovers.map(
+        (leftover: { what: string }) => leftover.what,
+      ),
+    ).toEqual([
+      "branch feat/login of api",
+      "branch feat/login of web",
+      "project folder",
+    ]);
+    expect(
+      git(
+        join(codebase, "api"),
+        "log",
+        "-1",
+        "--format=%s",
+        "feat/login",
+      ).trim(),
+    ).toBe("late");
+  });
+
+  test("merged, a saved profile that sets delete-branch: the hint names the profile key", async () => {
+    writeConfig(
+      "project:\n  delete-branch: all\nprofiles:\n  spike:\n    delete-branch: merged\n",
+    );
+    appendFileSync(
+      join(login, ".crossrepo", "project.yaml"),
+      "profile: spike\n",
+    );
+    commitIn("api");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(1);
+    expect(result.data.error.code).toBe("branches-not-merged");
+    expect(result.data.error.hint).toContain(
+      "`profiles.spike.delete-branch: all`",
+    );
+    expect(result.data.error.hint).not.toContain("project.delete-branch");
+  });
+
+  test("merged, a branch whose commits change nothing in the end: deleted", async () => {
+    deleteBranch("merged");
+    const dir = join(login, "api");
+    commitIn("api");
+    git(dir, "rm", "--quiet", "x.txt");
+    git(dir, "commit", "--quiet", "-m", "drop x.txt");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(0);
+    expect(branches("api")).toEqual(["main"]);
+  });
+
+  test("merged, an unmerged branch: branches-not-merged, nothing changed, pre-remove not run", async () => {
+    const out = join(iso.root, "pre.txt");
+    preRemove([`touch "${out}"`]);
+    deleteBranch("merged");
+    commitIn("api");
+    const before = state();
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(1);
+    const { error } = result.data;
+    expect(error.code).toBe("branches-not-merged");
+    expect(error.details).toEqual({
+      branches: [{ repo: "api", branch: "feat/login" }],
+    });
+    expect(error.message).toContain("  api: feat/login (not in origin/main)");
+    expect(error.message).not.toContain("<default branch>");
+    expect(error.hint).toContain("git fetch");
+    expect(error.hint).toContain("`project.delete-branch: all`");
+    expect(error.hint).toContain("config.local.yaml");
+    expect(error.hint).toContain("remove that setting");
+    expect(state()).toEqual(before);
+    expect(existsSync(out)).toBe(false);
+    expect(existsSync(lockFile)).toBe(false);
+  });
+
+  test("merged, unmerged branches in both repos: each is listed", async () => {
+    deleteBranch("merged");
+    commitIn("api");
+    commitIn("web");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(1);
+    expect(result.data.error.details.branches).toEqual([
+      { repo: "api", branch: "feat/login" },
+      { repo: "web", branch: "feat/login" },
+    ]);
+  });
+
+  test("merged, an unmerged branch with --force: still branches-not-merged", async () => {
+    deleteBranch("merged");
+    commitIn("api");
+    const before = state();
+    const result = await json([...REMOVE, "feat--login", "--force"]);
+    expect(result.code).toBe(1);
+    expect(result.data.error.code).toBe("branches-not-merged");
+    expect(state()).toEqual(before);
+  });
+
+  test("merged, the check runs after the uncommitted check", async () => {
+    deleteBranch("merged");
+    commitIn("api");
+    writeFile(join(login, "web", "new.txt"), "x\n");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.data.error.code).toBe("uncommitted-changes");
+  });
+
+  for (const mode of ["merged", "all"]) {
+    test(`${mode}, a branch deleted by hand: branch already gone, exit 0`, async () => {
+      deleteBranch(mode);
+      git(join(login, "api"), "switch", "--quiet", "-c", "other");
+      git(join(codebase, "api"), "branch", "-D", "feat/login");
+      const result = await json([...REMOVE, "feat--login"]);
+      expect(result.code).toBe(0);
+      expect(result.data.repos[0]).toEqual({
         repo: "api",
         status: "ok",
-        message: "worktree removed, branch kept: not merged",
-        hint,
+        message: "worktree removed, branch already gone",
         branchDeleted: false,
-      },
-      {
-        repo: "web",
-        status: "ok",
-        message: "worktree removed, branch deleted",
-        branchDeleted: true,
-      },
-    ]);
-    expect(result.data.warnings).toHaveLength(1);
-    expect(result.data.warnings[0].code).toBe("branch-not-merged");
-    expect(result.data.warnings[0].hint).toContain(hint);
-    expect(branches("api")).toEqual(["feat/login", "main"]);
-    expect(branches("web")).toEqual(["main"]);
-    expect(existsSync(login)).toBe(false);
-  });
-
-  test("a branch deleted by hand: branch already gone, exit 0", async () => {
-    git(join(login, "api"), "switch", "--quiet", "-c", "other");
-    git(join(codebase, "api"), "branch", "-D", "feat/login");
-    const result = await json([...REMOVE, "feat--login", "--delete-branch"]);
-    expect(result.code).toBe(0);
-    expect(result.data.repos[0]).toEqual({
-      repo: "api",
-      status: "ok",
-      message: "worktree removed, branch already gone",
-      branchDeleted: false,
+      });
+      expect(result.data.warnings).toEqual([]);
     });
-    expect(result.data.warnings).toEqual([]);
-  });
+  }
 
-  test("--force never deletes an unmerged branch", async () => {
-    git(join(login, "api"), "commit", "--quiet", "--allow-empty", "-m", "new");
-    const result = await json([
-      ...REMOVE,
-      "feat--login",
-      "--delete-branch",
-      "--force",
-    ]);
-    expect(result.code).toBe(0);
-    expect(branches("api")).toEqual(["feat/login", "main"]);
-  });
-
-  test("a missing worktree folder still gets its branch step", async () => {
+  test("merged, a missing worktree folder still gets its branch step", async () => {
+    deleteBranch("merged");
     rmSync(join(login, "web"), { recursive: true });
-    const result = await json([...REMOVE, "feat--login", "--delete-branch"]);
+    const result = await json([...REMOVE, "feat--login"]);
     expect(result.code).toBe(0);
     expect(result.data.repos[1]).toEqual({
       repo: "web",
@@ -404,6 +558,121 @@ describe("xr project remove --delete-branch", () => {
       branchDeleted: true,
     });
     expect(branches("web")).toEqual(["main"]);
+  });
+
+  test("merged, no default branch: no-default-branch, nothing changed", async () => {
+    writeFile(
+      configFile,
+      [
+        "repos:",
+        "  api:",
+        `    remote: ${JSON.stringify(remotes.api)}`,
+        "  web:",
+        `    remote: ${JSON.stringify(remotes.web)}`,
+        "    default-branch: main",
+        "",
+      ].join("\n"),
+    );
+    git(join(codebase, "api"), "remote", "set-head", "origin", "--delete");
+    deleteBranch("merged");
+    const before = state();
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(1);
+    expect(result.data.error.code).toBe("no-default-branch");
+    expect(state()).toEqual(before);
+  });
+
+  test("merged, a default branch that origin does not have: branches-not-merged", async () => {
+    writeFile(
+      configFile,
+      [
+        "repos:",
+        "  api:",
+        `    remote: ${JSON.stringify(remotes.api)}`,
+        "    default-branch: trunk",
+        "  web:",
+        `    remote: ${JSON.stringify(remotes.web)}`,
+        "    default-branch: main",
+        "",
+      ].join("\n"),
+    );
+    deleteBranch("merged");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(1);
+    expect(result.data.error.details.branches).toEqual([
+      { repo: "api", branch: "feat/login" },
+    ]);
+  });
+
+  test("all, an unmerged branch that is pushed: deleted, no warning", async () => {
+    deleteBranch("all");
+    commitIn("api");
+    git(join(login, "api"), "push", "--quiet", "origin", "feat/login");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(0);
+    expect(result.data.warnings).toEqual([]);
+    expect(result.data.repos).toEqual([deleted("api"), deleted("web")]);
+    expect(branches("api")).toEqual(["main"]);
+  });
+
+  test("all, a branch with commits on no remote: deleted, a branch-not-pushed warning with a restore hint, exit 0", async () => {
+    deleteBranch("all");
+    const commit = commitIn("api");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(0);
+    expect(result.data.repos).toEqual([deleted("api"), deleted("web")]);
+    const api = join(codebase, "api");
+    expect(result.data.warnings).toEqual([
+      {
+        code: "branch-not-pushed",
+        message: `The branch feat/login of ${api} had commits on no remote. It was deleted; its last commit was ${commit}.`,
+        hint: `To restore it, run \`git -C "${api}" branch feat/login ${commit}\`.`,
+      },
+    ]);
+    expect(branches("api")).toEqual(["main"]);
+    git(api, "branch", "feat/login", commit);
+  });
+
+  test("the level merge: codebase merged wins over user all", async () => {
+    writeFile(userFile(), "project:\n  delete-branch: all\n");
+    writeConfig("project:\n  delete-branch: merged\n");
+    commitIn("api");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(1);
+    expect(result.data.error.code).toBe("branches-not-merged");
+  });
+
+  test("the saved profile wins over project.delete-branch", async () => {
+    writeConfig(
+      "project:\n  delete-branch: none\nprofiles:\n  spike:\n    delete-branch: all\n",
+    );
+    appendFileSync(
+      join(login, ".crossrepo", "project.yaml"),
+      "profile: spike\n",
+    );
+    commitIn("api");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(0);
+    expect(branches("api")).toEqual(["main"]);
+    expect(branches("web")).toEqual(["main"]);
+  });
+
+  test("a bad value: invalid-config names the file and the key", async () => {
+    deleteBranch("yes");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(1);
+    expect(result.data.error.code).toBe("invalid-config");
+    expect(result.data.error.message).toContain(localFile());
+    expect(result.data.error.message).toContain("project.delete-branch");
+    expect(existsSync(login)).toBe(true);
+  });
+
+  test("the old --delete-branch flag: a usage error, exit 2", async () => {
+    const before = state();
+    const result = await json([...REMOVE, "feat--login", "--delete-branch"]);
+    expect(result.code).toBe(2);
+    expect(result.data.error.code).toBe("usage");
+    expect(state()).toEqual(before);
   });
 });
 
@@ -844,9 +1113,9 @@ describe("xr project remove: post-remove", () => {
           `echo second >> "${out}"`,
         ],
       },
-      "  vars:\n    PORT: 5432",
+      "  vars:\n    PORT: 5432\n  delete-branch: merged",
     );
-    const result = await json([...REMOVE, "feat--login", "--delete-branch"]);
+    const result = await json([...REMOVE, "feat--login"]);
     expect(result.code).toBe(0);
     expect(result.data.warnings).toEqual([]);
     expect(readFileSync(out, "utf8").trim().split(/\r?\n/)).toEqual([
@@ -994,8 +1263,9 @@ describe("xr project remove: post-remove", () => {
 
 describe("xr project remove: delete phase stops", () => {
   test("a failed worktree remove: stop, the failed step and the rest are leftovers", async () => {
+    writeConfig("project:\n  delete-branch: merged\n");
     fakeGit((g) => withFault(g, "worktreeRemove", 2));
-    const result = await json([...REMOVE, "feat--login", "--delete-branch"]);
+    const result = await json([...REMOVE, "feat--login"]);
     expect(result.code).toBe(1);
     expect(result.data.error.message).toContain("fault in worktreeRemove");
     const web = join(codebase, "web");
@@ -1009,12 +1279,12 @@ describe("xr project remove: delete phase stops", () => {
       {
         what: "branch feat/login of api",
         path: api,
-        command: `git -C "${api}" branch -d feat/login`,
+        command: `git -C "${api}" branch -D feat/login`,
       },
       {
         what: "branch feat/login of web",
         path: web,
-        command: `git -C "${web}" branch -d feat/login`,
+        command: `git -C "${web}" branch -D feat/login`,
       },
       { what: "project folder", path: login, command: `rm -rf "${login}"` },
     ]);
@@ -1024,20 +1294,21 @@ describe("xr project remove: delete phase stops", () => {
     expect(existsSync(lockFile)).toBe(false);
   });
 
-  test("a failed branch delete that is not a merge refusal: stop with leftovers", async () => {
+  test("a failed branch delete: stop with leftovers", async () => {
+    writeConfig("project:\n  delete-branch: all\n");
     fakeGit((g) =>
       withFault(
         g,
         "branchDelete",
         1,
         new GitError({
-          args: ["branch", "-d", "--", "feat/login"],
+          args: ["branch", "-D", "--", "feat/login"],
           exitCode: 1,
           stderr: "error: something else",
         }),
       ),
     );
-    const result = await json([...REMOVE, "feat--login", "--delete-branch"]);
+    const result = await json([...REMOVE, "feat--login"]);
     expect(result.code).toBe(1);
     expect(result.data.error.code).toBe("git-failed");
     expect(
@@ -1348,5 +1619,80 @@ describe("xr project remove with a reserved var name", () => {
     const result = await json(REMOVE, { cwd: login });
     expect(result.data.error.code).toBe("reserved-var-name");
     expect(state()).toEqual(before);
+  });
+});
+
+describe("xr project remove with a saved profile", () => {
+  const out = () => join(iso.root, "post.txt");
+  const saveProfile = (name: string) =>
+    appendFileSync(
+      join(login, ".crossrepo", "project.yaml"),
+      `profile: ${name}\n`,
+    );
+
+  test("runs the post-remove of the profile with the profile vars", async () => {
+    writeConfig(
+      [
+        "project:",
+        "  post-remove:",
+        `    - echo normal >> "${out()}"`,
+        "  vars:",
+        "    A: 1",
+        "    B: 1",
+        "profiles:",
+        "  p:",
+        "    post-remove:",
+        `      - echo "z $A $B" >> "${out()}"`,
+        "    vars:",
+        "      B: 2",
+        "",
+      ].join("\n"),
+    );
+    saveProfile("p");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(0);
+    expect(result.data.warnings).toEqual([]);
+    expect(readFileSync(out(), "utf8").trim()).toBe("z 1 2");
+  });
+
+  test("a reserved name in the saved profile: reserved-var-name, nothing removed", async () => {
+    writeConfig("profiles:\n  p:\n    vars:\n      CROSSREPO_X: 1\n");
+    saveProfile("p");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(1);
+    expect(result.data.error.code).toBe("reserved-var-name");
+    expect(existsSync(login)).toBe(true);
+  });
+
+  test("a reserved name in a profile the project does not use: the remove runs", async () => {
+    writeConfig("profiles:\n  q:\n    vars:\n      CROSSREPO_X: 1\n");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(0);
+    expect(existsSync(login)).toBe(false);
+  });
+
+  test("a profile the config no longer has: a profile-not-found warning, the normal hooks run", async () => {
+    writeConfig(
+      [
+        "project:",
+        "  post-remove:",
+        `    - echo normal >> "${out()}"`,
+        "profiles:",
+        "  q: {}",
+        "",
+      ].join("\n"),
+    );
+    saveProfile("p");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(0);
+    expect(result.data.warnings).toEqual([
+      {
+        code: "profile-not-found",
+        message: "The config has no profile named `p`. Profiles: `q`.",
+        hint: "The remove uses the hooks, vars and `delete-branch` of `project`.",
+      },
+    ]);
+    expect(readFileSync(out(), "utf8").trim()).toBe("normal");
+    expect(existsSync(login)).toBe(false);
   });
 });

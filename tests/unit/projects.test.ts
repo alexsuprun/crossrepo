@@ -52,6 +52,8 @@ function ctx(): Pick<Ctx, "fs" | "config" | "out"> {
       preRepoRemove: [],
       postRepoRemove: [],
       vars: {},
+      deleteBranch: "none",
+      profiles: {},
     },
   };
 }

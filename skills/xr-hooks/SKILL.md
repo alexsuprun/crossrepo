@@ -16,9 +16,11 @@ Write crossrepo project hooks that work on the first run, in the config file the
 
 ## 1. Read the config
 
-Run `xr config show --json --no-interactive`. Tell the user which hooks and `project.vars` exist already, and the file each one comes from.
+Run `xr config show --json --no-interactive`. Tell the user which hooks, `project.vars` and `profiles.<name>.*` keys exist already, and the file each one comes from.
 
-## 2. Ask the level
+## 2. Ask the place
+
+Ask whether the hook or var is for every project (`project:`) or only for projects made with `--profile <name>` (`profiles.<name>:`). Then ask the level:
 
 | Level | File | Who gets the hook |
 | --- | --- | --- |
@@ -48,6 +50,7 @@ All 8 hooks are lists under `project:`. `pre-` hooks check, `post-` hooks do the
 
 - `xr project create` and `xr project remove` run only `pre-create`, `post-create`, `pre-remove` and `post-remove`. `xr project repo add` and `xr project repo remove` run only the 4 repo hooks. No other command runs a hook.
 - To save files that git ignores, such as an ai-docs folder, before a repo is removed, use `pre-repo-remove`: the uncommitted check skips ignored files.
+- For one kind of project only, put the same keys under `profiles.<name>:` instead of `project:`. `xr project create --profile <name>` uses it, and `xr project remove` uses the profile saved in the project record. Profile `vars` merge over `project.vars`; a profile hook list replaces the `project` list, and `profiles.<name>.delete-branch` replaces `project.delete-branch`. A profile cannot set the 4 repo hooks yet: put them under `project:`.
 - Each list item is its own `sh -c`, in list order. The first line that fails stops the hook.
 - stdin is closed, so a line cannot ask questions.
 - Each line can run for 10 minutes, then it fails.
@@ -58,10 +61,10 @@ All 8 hooks are lists under `project:`. `pre-` hooks check, `post-` hooks do the
 
 - The 8 built-in vars: `CROSSREPO_HOOK`, `CROSSREPO_CODEBASE_PATH`, `CROSSREPO_CODEBASE_NAME`, `CROSSREPO_PROJECT_PATH`, `CROSSREPO_PROJECT_NAME`, `CROSSREPO_PROJECT_BRANCH`, `CROSSREPO_PROJECT_REPOS` (one repo per line; it includes the repos with `always: true` that `xr project create` added; in a repo hook, the repos before the change in `pre-` and after it in `post-`), `CROSSREPO_CHANGED_REPOS` (the repos the command adds or removes, one per line; in the create and remove hooks, the same as `CROSSREPO_PROJECT_REPOS`).
 - Do not write a `post-create` hook that links or adds a shared repo to each project. Set `always: true` on that repo instead: a hook cannot add a repo, because an `xr` command started by a hook fails with `lock-held`.
-- Each `project.vars` entry, under its exact name.
+- Each `project.vars` entry, and each `vars` entry of the profile in use, under its exact name.
 - In `pre-create` and `post-remove`, the project folder and the worktrees do not exist.
-- Never give a `project.vars` entry a name that starts with `CROSSREPO_`, in any case. That is the error `reserved-var-name`.
-- Give each `project.vars` entry a name that `sh` can use: `[A-Za-z_][A-Za-z0-9_]*`.
+- Never give a `project.vars` or profile `vars` entry a name that starts with `CROSSREPO_`, in any case. That is the error `reserved-var-name`.
+- Give each `project.vars` or profile `vars` entry a name that `sh` can use: `[A-Za-z_][A-Za-z0-9_]*`.
 - Values are text. Quote a value that must stay as written, such as `VERSION: "1.10"`.
 
 ## 5. Write the lines

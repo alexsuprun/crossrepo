@@ -1,8 +1,9 @@
 import { join, resolve } from "node:path";
-import { Command, CommanderError } from "commander";
+import { Command, CommanderError, InvalidArgumentError } from "commander";
 import { createFs } from "../adapters/fs/index.ts";
 import { createGit } from "../adapters/git/index.ts";
 import { createHooks } from "../adapters/hooks/index.ts";
+import { createInstaller } from "../adapters/installer/index.ts";
 import { createLock } from "../adapters/lock/index.ts";
 import { createProcesses } from "../adapters/processes/index.ts";
 import {
@@ -28,6 +29,7 @@ import { projectRepoAdd } from "../commands/project/repo/add.ts";
 import { projectRepoList } from "../commands/project/repo/list.ts";
 import { projectRepoRemove } from "../commands/project/repo/remove.ts";
 import { projectSync } from "../commands/project/sync.ts";
+import { xrUpgrade } from "../commands/upgrade/upgrade.ts";
 import {
   CODEBASE_PATH_HINT,
   ConfigError,
@@ -69,6 +71,8 @@ export interface MainOptions {
   now?: () => Date;
   /** Changes the process's current folder. Default `process.chdir`; tests pass a fake. */
   chdir?: (dir: string) => void;
+  /** The path of the running script, `process.argv[1]`; `xr upgrade` finds the install from it. */
+  script?: string;
 }
 
 /** A Ctrl-C source, as `ctx.interrupts`. */
@@ -227,6 +231,8 @@ async function runCommand(
   discovery: Discovery,
   flags: GlobalFlags,
   {
+    version,
+    script,
     home,
     env,
     cwd,
@@ -263,6 +269,7 @@ async function runCommand(
       env,
       stderr,
       progress: isTTY.stderr,
+      verbose: flags.verbose && !flags.json,
     }),
     config: configView(config),
     discovery,
@@ -279,6 +286,9 @@ async function runCommand(
     // Hook output goes to stderr in every mode, so stdout keeps only the Report (AD-4).
     hooks: createHooks({ platform, env, write: stderr }),
     processes: createProcesses({ platform }),
+    // npm and bun output goes to stderr, so stdout keeps only the Report (AD-4).
+    installer: createInstaller({ platform, env, home, script, stderr }),
+    version,
     env,
     platform,
     now,
@@ -316,6 +326,22 @@ export function configView({
     preRepoRemove: values.project?.["pre-repo-remove"] ?? [],
     postRepoRemove: values.project?.["post-repo-remove"] ?? [],
     vars: values.project?.vars ?? {},
+    deleteBranch: values.project?.["delete-branch"] ?? "none",
+    profiles: Object.fromEntries(
+      Object.entries(values.profiles ?? {}).map(([name, profile]) => [
+        name,
+        {
+          ...(profile["pre-create"] && { preCreate: profile["pre-create"] }),
+          ...(profile["post-create"] && { postCreate: profile["post-create"] }),
+          ...(profile["pre-remove"] && { preRemove: profile["pre-remove"] }),
+          ...(profile["post-remove"] && { postRemove: profile["post-remove"] }),
+          ...(profile.vars && { vars: profile.vars }),
+          ...(profile["delete-branch"] && {
+            deleteBranch: profile["delete-branch"],
+          }),
+        },
+      ]),
+    ),
     unknownKeys,
   };
 }
@@ -324,6 +350,14 @@ export function configView({
 function lockPath(discovery: Discovery): string {
   const codebase = "codebase" in discovery ? discovery.codebase : discovery.dir;
   return join(codebase, ".crossrepo", "xr.lock");
+}
+
+/** The `--profile` value; a second `--profile` is a usage error, as one run uses one profile. */
+function oneProfile(value: string, previous: string | undefined): string {
+  if (previous !== undefined) {
+    throw new InvalidArgumentError("Give one profile only.");
+  }
+  return value;
 }
 
 /** `XR_TEST_STEP_DELAY_MS`, for the smoke test of Ctrl-C. Anything but a positive number is no delay. */
@@ -375,7 +409,10 @@ export function createProgram({ write, help, select }: ProgramHooks): Command {
     .option("--codebase-path <path>", "path to the codebase")
     .option("--json", "print the result as one JSON object")
     .option("--no-interactive", "never ask questions")
-    .option("--verbose", "print the stack trace of an internal error")
+    .option(
+      "--verbose",
+      "print the stack trace of an internal error, git's full output of `xr codebase pull`, and git's fetch output of `xr project create` and `xr project sync`",
+    )
     .exitOverride()
     .configureOutput({
       writeOut: write,
@@ -392,6 +429,16 @@ export function createProgram({ write, help, select }: ProgramHooks): Command {
     .allowExcessArguments(false)
     .helpOption("-h, --help", "print this help")
     .action(() => select(xrDoctor));
+
+  const upgrade: Command = program
+    .command("upgrade")
+    .description(
+      "install the latest crossrepo with the package manager that installed xr",
+    )
+    .option("--check", "only print the current and the latest version")
+    .allowExcessArguments(false)
+    .helpOption("-h, --help", "print this help")
+    .action(() => select(xrUpgrade, [], upgrade.opts()));
 
   const config: Command = program
     .command("config")
@@ -498,6 +545,11 @@ export function createProgram({ write, help, select }: ProgramHooks): Command {
       "the repos of the project; repos with always: true are added too; default: pick them",
     )
     .option("--all", "use every repo of the codebase")
+    .option(
+      "--profile <name>",
+      "put the hooks and vars of profiles.<name> on top of project",
+      oneProfile,
+    )
     .helpOption("-h, --help", "print this help")
     .action(() => select(projectCreate, create.args, create.opts()));
   project
@@ -546,7 +598,7 @@ export function createProgram({ write, help, select }: ProgramHooks): Command {
   const removeProject: Command = project
     .command("remove")
     .description(
-      "remove the worktrees and the folder of one project; keep the branches",
+      "remove the worktrees and the folder of one project; `project.delete-branch` decides what happens to the branches",
     )
     // Optional for commander, so a missing project is the current project, else our picker or `missing-argument`.
     .argument(
@@ -556,10 +608,6 @@ export function createProgram({ write, help, select }: ProgramHooks): Command {
     .option(
       "--force",
       "remove worktrees even when they have uncommitted changes",
-    )
-    .option(
-      "--delete-branch",
-      "also delete each merged branch with `git branch -d`",
     )
     .allowExcessArguments(false)
     .helpOption("-h, --help", "print this help")
@@ -591,10 +639,6 @@ export function createProgram({ write, help, select }: ProgramHooks): Command {
     .option(
       "--force",
       "remove worktrees even when they have uncommitted changes",
-    )
-    .option(
-      "--delete-branch",
-      "also delete each merged branch with `git branch -d`",
     )
     .helpOption("-h, --help", "print this help")
     .action(() =>

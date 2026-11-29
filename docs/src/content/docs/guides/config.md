@@ -47,12 +47,14 @@ To see the merged result and the file that gives each value, run [xr config show
 | `project.pre-repo-remove` | A list of shell commands to run before `xr project repo remove` deletes anything. See the [hooks guide](../hooks/). |
 | `project.post-repo-remove` | A list of shell commands to run after `xr project repo remove` has removed the repos. See the [hooks guide](../hooks/). |
 | `project.vars` | Your own variables for hooks. See the [hooks guide](../hooks/#your-own-variables). |
+| `project.delete-branch` | What `xr project remove` and `xr project repo remove` do with the project branches: `none` (the default) keeps them, `merged` deletes them only when each is merged into `origin/<default branch>`, and `all` deletes them always. See [Delete the branches](../../commands/project-remove/#delete-the-branches). |
+| `profiles.<name>` | A named set of the `project` keys: `pre-create`, `post-create`, `pre-remove`, `post-remove`, `vars` and `delete-branch`. `xr project create --profile <name>` puts it on top of `project`. See [Profiles](../hooks/#profiles). |
 
 The `repos:` list decides which repos the codebase has. A repo folder that is not in the list is not a repo of the codebase.
 
 Every key can go in every level. For example, a user config can set `projects-dir` for all your codebases.
 
-A value with the wrong type is the error `invalid-config`, for example `always: "yes"`, and the message names the file and the key. A key that `xr` does not know gives the warning `unknown-config-key` with a "did you mean" hint, and the command still runs.
+A value with the wrong type is the error `invalid-config`, for example `always: "yes"` or `delete-branch: yes`, and the message names the file and the key. A key that `xr` does not know gives the warning `unknown-config-key` with a "did you mean" hint, and the command still runs.
 
 A codebase config looks like this:
 

@@ -58,6 +58,17 @@ describe("xr project repo add: success", () => {
     expect(existsSync(env.lockFile)).toBe(false);
   });
 
+  test("the profile of the record stays", async () => {
+    writeFile(
+      join(env.login, ".crossrepo", "project.yaml"),
+      `${t.record()}profile: p\n`,
+    );
+    const result = await t.json([...ADD, "web"], { cwd: env.login });
+    expect(result.code).toBe(0);
+    expect(t.record()).toEndWith("profile: p\n");
+    expect(t.recordRepos()).toEqual(["api", "web"]);
+  });
+
   test("several repos in a codebase folder with --project: config order, once each", async () => {
     const result = await t.json([
       ...ADD,

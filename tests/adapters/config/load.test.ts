@@ -278,6 +278,117 @@ describe("unknown keys", () => {
   });
 });
 
+describe("profiles", () => {
+  test("merge across levels key by key, lists replaced whole, each key with its file", () => {
+    writeFile(
+      codebaseFile,
+      [
+        "profiles:",
+        "  p:",
+        "    post-create: [a, b]",
+        "    vars:",
+        "      A: 1",
+      ].join("\n"),
+    );
+    writeFile(
+      localFile,
+      [
+        "profiles:",
+        "  p:",
+        "    post-create: [c]",
+        "    vars:",
+        "      B: 2",
+        "  q:",
+        "    pre-remove: [d]",
+      ].join("\n"),
+    );
+    const config = load();
+    expect(config.values.profiles).toEqual({
+      p: { "post-create": ["c"], vars: { A: "1", B: "2" } },
+      q: { "pre-remove": ["d"] },
+    });
+    expect(entry(config, "profiles.p.vars.A")?.source).toEqual({
+      kind: "file",
+      path: codebaseFile,
+    });
+    expect(entry(config, "profiles.p.vars.B")?.source).toEqual({
+      kind: "file",
+      path: localFile,
+    });
+    expect(entry(config, "profiles.p.post-create")).toEqual({
+      key: "profiles.p.post-create",
+      value: ["c"],
+      source: { kind: "file", path: localFile },
+    });
+    expect(config.unknownKeys).toEqual([]);
+  });
+
+  test("an unknown key in a profile is an unknown key with a hint, and the load still works", () => {
+    writeFile(
+      codebaseFile,
+      "profiles:\n  p:\n    repos: [api]\n    post_create: [x]\n",
+    );
+    const config = load();
+    expect(config.unknownKeys).toEqual([
+      {
+        key: "profiles.p.repos",
+        files: [codebaseFile],
+        suggestion: expect.stringMatching(/^profiles\.p\./),
+      },
+      {
+        key: "profiles.p.post_create",
+        files: [codebaseFile],
+        suggestion: "profiles.p.post-create",
+      },
+    ]);
+    expect(config.values.profiles).toEqual({ p: {} });
+  });
+
+  test("a profile with no keys loads as an empty profile", () => {
+    writeFile(codebaseFile, "profiles:\n  spike:\n");
+    expect(load().values.profiles).toEqual({ spike: {} });
+  });
+
+  test("a profile vars value that is a list is invalid", () => {
+    writeFile(codebaseFile, "profiles:\n  p:\n    vars:\n      X: [a]\n");
+    const error = loadError();
+    expect(error.kind).toBe("invalid");
+    expect(error.message).toContain("profiles.p.vars.X");
+  });
+});
+
+describe("project.delete-branch", () => {
+  test("merges by level: a higher level wins, with its file as source", () => {
+    writeFile(userFile, "project:\n  delete-branch: all\n");
+    writeFile(codebaseFile, "project:\n  delete-branch: merged\n");
+    const config = load();
+    expect(config.values.project?.["delete-branch"]).toBe("merged");
+    expect(entry(config, "project.delete-branch")).toEqual({
+      key: "project.delete-branch",
+      value: "merged",
+      source: { kind: "file", path: codebaseFile },
+    });
+    expect(config.unknownKeys).toEqual([]);
+  });
+
+  test("a profile can set it", () => {
+    writeFile(codebaseFile, "profiles:\n  spike:\n    delete-branch: all\n");
+    const config = load();
+    expect(config.values.profiles).toEqual({
+      spike: { "delete-branch": "all" },
+    });
+    expect(config.unknownKeys).toEqual([]);
+  });
+
+  test("a value that is not none, merged or all is invalid, naming the file and the key", () => {
+    writeFile(localFile, "project:\n  delete-branch: yes\n");
+    const error = loadError();
+    expect(error.kind).toBe("invalid");
+    expect(error.message).toContain(localFile);
+    expect(error.message).toContain("project.delete-branch");
+  });
+});
+
 describe("config errors", () => {
   test("both .yaml and .yml at one level is a conflict naming both files", () => {
     writeFile(codebaseFile, "name: a\n");

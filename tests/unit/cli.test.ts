@@ -116,6 +116,25 @@ describe("main", () => {
     expect((await run(["--help"])).stdout).toMatch(/^\s+doctor\s/m);
   });
 
+  test("--help lists the upgrade command; upgrade --help shows --check", async () => {
+    expect((await run(["--help"])).stdout).toMatch(/^\s+upgrade\s/m);
+    const help = await run(["upgrade", "--help"]);
+    expect(help.code).toBe(0);
+    expect(help.stdout).toContain("Usage: xr upgrade [options]");
+    expect(help.stdout).toContain("--check");
+  });
+
+  test("upgrade takes no argument and no version: a usage error with exit 2", async () => {
+    for (const argv of [
+      ["upgrade", "0.6.0"],
+      ["upgrade", "--version-x"],
+    ]) {
+      const result = await run(argv);
+      expect(result.code).toBe(2);
+      expect(result.stdout).toBe("");
+    }
+  });
+
   test("config with no subcommand prints its help and exits 0", async () => {
     const result = await run(["config"]);
     expect(result.code).toBe(0);
@@ -158,14 +177,23 @@ describe("main", () => {
     expect(info.stdout).toContain("Usage: xr project info [options] [project]");
   });
 
-  test("project remove --help shows [project], --force and --delete-branch", async () => {
+  test("project remove --help shows [project] and --force, not --delete-branch", async () => {
     const result = await run(["project", "remove", "--help"]);
     expect(result.code).toBe(0);
     expect(result.stdout).toContain(
       "Usage: xr project remove [options] [project]",
     );
     expect(result.stdout).toContain("--force");
-    expect(result.stdout).toContain("--delete-branch");
+    expect(result.stdout).toContain("project.delete-branch");
+    expect(result.stdout).not.toContain("--delete-branch");
+  });
+
+  test("project create --help shows --profile <name>; project remove has no --profile", async () => {
+    const create = await run(["project", "create", "--help"]);
+    expect(create.code).toBe(0);
+    expect(create.stdout).toContain("--profile <name>");
+    const remove = await run(["project", "remove", "--help"]);
+    expect(remove.stdout).not.toContain("--profile");
   });
 
   test("project help lists remove", async () => {
@@ -199,7 +227,7 @@ describe("main", () => {
       "Usage: xr project repo remove [options] [repos...]",
     );
     expect(remove.stdout).toContain("--force");
-    expect(remove.stdout).toContain("--delete-branch");
+    expect(remove.stdout).not.toContain("--delete-branch");
     const list = await run(["project", "repo", "list", "--help"]);
     expect(list.stdout).toContain("Usage: xr project repo list [options]");
     for (const result of [add, remove, list]) {
@@ -585,6 +613,8 @@ describe("configView", () => {
       preRepoRemove: [],
       postRepoRemove: [],
       vars: {},
+      deleteBranch: "none",
+      profiles: {},
       unknownKeys: [],
     });
   });
@@ -617,9 +647,11 @@ describe("configView", () => {
           "pre-repo-remove": ["h"],
           "post-repo-remove": ["i"],
           vars: { PORT: "5432" },
+          "delete-branch": "merged",
         },
       },
     });
+    expect(view.deleteBranch).toBe("merged");
     expect(view.name).toBe("shop");
     expect(view.postCreate).toEqual(["a", "b"]);
     expect(view.preCreate).toEqual(["p"]);
@@ -630,5 +662,35 @@ describe("configView", () => {
     expect(view.preRepoRemove).toEqual(["h"]);
     expect(view.postRepoRemove).toEqual(["i"]);
     expect(view.vars).toEqual({ PORT: "5432" });
+  });
+
+  test("gives each profile with camelCase hook lists; an unset list stays unset", () => {
+    const view = configView({
+      ...base,
+      values: {
+        profiles: {
+          p: {
+            "pre-create": ["a"],
+            "post-create": ["b"],
+            "pre-remove": ["c"],
+            "post-remove": ["d"],
+            vars: { X: "1" },
+            "delete-branch": "all",
+          },
+          q: { "post-create": ["e"] },
+        },
+      },
+    });
+    expect(view.profiles).toEqual({
+      p: {
+        preCreate: ["a"],
+        postCreate: ["b"],
+        preRemove: ["c"],
+        postRemove: ["d"],
+        vars: { X: "1" },
+        deleteBranch: "all",
+      },
+      q: { postCreate: ["e"] },
+    });
   });
 });

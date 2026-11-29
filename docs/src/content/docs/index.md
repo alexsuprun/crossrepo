@@ -56,4 +56,8 @@ Every command works the same way with `--json`, for scripts and agents. See [Out
 
 Each doctor prints each problem with its fix and changes nothing.
 
+### Upgrade
+
+- [xr upgrade](commands/upgrade/): install the latest crossrepo with the package manager that installed `xr`.
+
 The source code is on [GitHub](https://github.com/alexsuprun/crossrepo).

@@ -72,10 +72,11 @@ function interruptFetch(nth: number) {
   let fired = false;
   env.spies.push(
     spyOn(gitAdapter, "createGit").mockImplementation((options) => {
+      // `verbose` sends git's output to the trigger; it is not shown.
       const inner = real({
         ...options,
-        stderr(text) {
-          options.stderr?.(text);
+        verbose: true,
+        stderr() {
           if (fired || fetches !== nth) return;
           fired = true;
           env.interrupts.fire();
@@ -124,7 +125,7 @@ describe("xr project sync: the project", () => {
     const result = await t.json([...SYNC, "feat--login"]);
     expect(result.code).toBe(0);
     expect(result.data.repos).toEqual([
-      ok("api", "fast-forwarded to origin/main"),
+      ok("api", "fast-forwarded to origin/main, 1 new commit"),
     ]);
   });
 
@@ -210,12 +211,14 @@ describe("xr project sync: the project", () => {
 });
 
 describe("xr project sync: the merge", () => {
-  test("origin ahead, no local commits: fast-forward, still on the project branch", async () => {
+  test("origin ahead, no local commits: fast-forward with the count of new commits, still on the project branch", async () => {
+    pushCommit(origin("api"), { file: "a.txt" });
+    pushCommit(origin("api"), { file: "b.txt" });
     const target = pushCommit(origin("api"), { file: "new.txt" });
     const result = await t.json(SYNC, { cwd: env.login });
     expect(result.code).toBe(0);
     expect(result.data.repos).toEqual([
-      ok("api", "fast-forwarded to origin/main"),
+      ok("api", "fast-forwarded to origin/main, 3 new commits"),
     ]);
     expect(head(wt("api"))).toBe(target);
     expect(branchOf(wt("api"))).toBe("feat/login");
@@ -227,7 +230,9 @@ describe("xr project sync: the merge", () => {
     const mine = head(wt("api"));
     const result = await t.json(SYNC, { cwd: env.login });
     expect(result.code).toBe(0);
-    expect(result.data.repos).toEqual([ok("api", "merged origin/main")]);
+    expect(result.data.repos).toEqual([
+      ok("api", "merged origin/main, 1 new commit"),
+    ]);
     expect(git(wt("api"), "rev-parse", "HEAD^1").trim()).toBe(mine);
     expect(git(wt("api"), "rev-parse", "HEAD^2").trim()).toBe(theirs);
     expect(
@@ -250,7 +255,7 @@ describe("xr project sync: the merge", () => {
     const result = await t.json(SYNC, { cwd: env.login });
     expect(result.code).toBe(0);
     expect(result.data.repos).toEqual([
-      ok("api", "fast-forwarded to origin/main"),
+      ok("api", "fast-forwarded to origin/main, 1 new commit"),
     ]);
     expect(readFileSync(join(wt("api"), "mine.txt"), "utf8")).toBe("draft 2\n");
     expect(git(wt("api"), "stash", "list")).toBe("");
@@ -276,7 +281,7 @@ describe("xr project sync: the merge", () => {
           hint: `Fix the files, then run \`git -C "${path}" merge --continue\`, or run \`git -C "${path}" merge --abort\`.`,
           files: ["a.txt", "b.txt"],
         },
-        ok("web", "fast-forwarded to origin/main"),
+        ok("web", "fast-forwarded to origin/main, 1 new commit"),
         ok("docs"),
       ],
       error: {
@@ -404,6 +409,44 @@ describe("xr project sync: the merge", () => {
     expect(result.data.error.code).toBe("repos-failed");
   });
 
+  test("text mode: only one line per repo on stderr, no git output, the repo lines on stdout", async () => {
+    await allRepos();
+    pushCommit(origin("web"));
+    pushCommit(origin("web"));
+    pushCommit(origin("web"));
+    const result = await t.run(SYNC, { cwd: env.login });
+    expect(result.code).toBe(0);
+    const lines =
+      "✓ api: up to date\n✓ web: fast-forwarded to origin/main, 3 new commits\n✓ docs: up to date\n";
+    expect(result.stdout).toBe(
+      `${join(".projects", "feat--login")}\n\nfeat/login\n\n${lines}`,
+    );
+    expect(result.stderr).toBe(lines);
+  });
+
+  test("--verbose: git's fetch output streams to stderr before the repo line", async () => {
+    pushCommit(origin("api"));
+    const result = await t.run(["--verbose", ...SYNC], { cwd: env.login });
+    expect(result.code).toBe(0);
+    const line = "✓ api: fast-forwarded to origin/main, 1 new commit";
+    expect(result.stdout).toBe(
+      `${join(".projects", "feat--login")}\n\nfeat/login\n\n${line}\n`,
+    );
+    expect(result.stderr).toMatch(/main +-> origin\/main/);
+    expect(result.stderr.search(/main +-> origin\/main/)).toBeLessThan(
+      result.stderr.indexOf(line),
+    );
+  });
+
+  test("--json --verbose: no git output on stderr", async () => {
+    pushCommit(origin("api"));
+    const result = await t.json(["--verbose", ...SYNC], { cwd: env.login });
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe(
+      "✓ api: fast-forwarded to origin/main, 1 new commit\n",
+    );
+  });
+
   test("the merge gets the full remote ref, so a local branch named origin/main does not confuse it", async () => {
     const target = pushCommit(origin("api"));
     git(wt("api"), "branch", "origin/main", "HEAD");
@@ -411,7 +454,7 @@ describe("xr project sync: the merge", () => {
     const result = await t.json(SYNC, { cwd: env.login });
     expect(result.code).toBe(0);
     expect(result.data.repos).toEqual([
-      ok("api", "fast-forwarded to origin/main"),
+      ok("api", "fast-forwarded to origin/main, 1 new commit"),
     ]);
     expect(calls.mergeRefs).toEqual(["refs/remotes/origin/main"]);
     expect(head(wt("api"))).toBe(target);
@@ -433,7 +476,7 @@ describe("xr project sync: checks before any git write", () => {
         message: "worktree folder missing",
         hint: "xr project doctor",
       },
-      ok("docs", "fast-forwarded to origin/main"),
+      ok("docs", "fast-forwarded to origin/main, 1 new commit"),
     ]);
     expect(result.data.error.message).toBe("1 of 3 repos failed: web.");
     expect(head(wt("docs"))).toBe(target);
@@ -536,7 +579,7 @@ describe("xr project sync: checks before any git write", () => {
     const result = await t.json(SYNC, { cwd: env.login });
     expect(result.code).toBe(0);
     expect(result.data.repos).toEqual([
-      ok("api", "fast-forwarded to origin/main"),
+      ok("api", "fast-forwarded to origin/main, 1 new commit"),
     ]);
   });
 
@@ -556,7 +599,9 @@ describe("xr project sync: checks before any git write", () => {
     const [api, web, docs] = result.data.repos;
     expect(api.status).toBe("failed");
     expect(api.message).toMatch(/^fatal: /);
-    expect(web).toEqual(ok("web", "fast-forwarded to origin/main"));
+    expect(web).toEqual(
+      ok("web", "fast-forwarded to origin/main, 1 new commit"),
+    );
     expect(docs).toEqual(ok("docs"));
     expect(calls.merge).toBe(2);
     expect(head(wt("web"))).toBe(target);
@@ -597,7 +642,7 @@ describe("xr project sync: Ctrl-C", () => {
     const result = await t.json(SYNC, { cwd: env.login });
     expect(result.code).toBe(130);
     expect(result.data.repos).toEqual([
-      ok("api", "fast-forwarded to origin/main"),
+      ok("api", "fast-forwarded to origin/main, 1 new commit"),
       stopped("web"),
       stopped("docs"),
     ]);

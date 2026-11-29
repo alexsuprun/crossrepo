@@ -1,6 +1,6 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, readFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { git, makeRepos, pushCommit } from "../helpers/git.ts";
@@ -36,6 +36,28 @@ describe.each(runtimes)("dist/xr.js under %s", (_name, command) => {
     expect(result.status).toBe(0);
     expect(result.stdout).toBe(`${packageJson.version}\n`);
     expect(result.stderr).toBe("");
+  });
+
+  test("upgrade --check from a source checkout: upgrade-unsupported-install, no package manager runs", () => {
+    const iso = isolate();
+    try {
+      // An empty PATH proves no npm or bun starts: dist/xr.js is not in a node_modules folder.
+      const result = spawnSync(
+        Bun.which(command) ?? command,
+        [bundle, "upgrade", "--check", "--json"],
+        { encoding: "utf8", cwd: iso.root, env: { ...envWith({}), PATH: "" } },
+      );
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe(1);
+      const data = JSON.parse(result.stdout);
+      expect(data.error.code).toBe("upgrade-unsupported-install");
+      expect(data.error.details).toEqual({
+        install: "unknown",
+        script: realpathSync(bundle),
+      });
+    } finally {
+      iso.restore();
+    }
   });
 
   test("--nope prints an error on stderr only and exits 2", () => {
@@ -352,7 +374,7 @@ describe.each(runtimes)("dist/xr.js under %s", (_name, command) => {
         ok: true,
         warnings: [],
         repos: [
-          { repo: "api", status: "ok" },
+          { repo: "api", status: "ok", message: "1 new commit" },
           {
             repo: "web",
             status: "skipped",
@@ -361,7 +383,8 @@ describe.each(runtimes)("dist/xr.js under %s", (_name, command) => {
           },
         ],
       });
-      expect(result.stderr).toContain("Fast-forward");
+      expect(result.stderr).toContain("✓ api: 1 new commit\n");
+      expect(result.stderr).not.toContain("Fast-forward");
       expect(git(join(codebase, "api"), "rev-parse", "HEAD").trim()).toBe(
         target,
       );

@@ -24,7 +24,7 @@ A config that cannot load, for example a file with invalid YAML, still fails bef
 | Id | Status | Problem | Message | Fix |
 | --- | --- | --- | --- | --- |
 | `unknown-config-key` | `warn` | A key in a config file (user, codebase or local level) that `xr` does not know. | The dotted key and its files, for example `repo in /work/shop/.crossrepo/config.yaml`. | ``rename it to `<key>` `` with the closest known key, or `remove it`. |
-| `reserved-var-name` | `error` | A `project.vars` name that starts with `CROSSREPO_`, in any case. | The name. | ``rename `<name>` in `<file>` ``, with the config file that sets the value in use. |
+| `reserved-var-name` | `error` | A name in `project.vars`, or in the `vars` of a profile, that starts with `CROSSREPO_`, in any case. | The name; for a profile, the dotted key, such as `profiles.spike.vars.CROSSREPO_X`. | ``rename `<name>` in `<file>` ``, with the config file that sets the value in use. |
 | `repo-not-in-config` | `warn` | A folder directly in the codebase that has a `.git` and is not a key of `repos:`. | The folder name. | The lines to add to `.crossrepo/config.yaml` (or `config.yml`), with a `remote:` line when the folder has an `origin`. |
 | `repo-folder-missing` | `error` | A key of `repos:` with no folder. | The repo name. | `git clone <remote> <name>`, or ``clone the repo into `<name>` `` when the repo has no `remote`. |
 | `agents-heading-no-repo` | `warn` | A `###` heading under `## Repos` of the codebase `AGENTS.md` that matches no repo. | The heading text. | `rename it to a repo name, or remove it` |

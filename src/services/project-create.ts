@@ -12,6 +12,7 @@ import {
 import type { RepoItem } from "../domain/report.ts";
 import { XrError } from "../errors/index.ts";
 import { projectAgentsText, writeAgentsStep } from "./agents-md.ts";
+import { check } from "./check.ts";
 import { reposNotReady } from "./codebase-init.ts";
 import { defaultBranch } from "./default-branch.ts";
 import { runHookSteps } from "./hooks.ts";
@@ -27,6 +28,8 @@ import {
 export interface CreatePlan {
   branch: string;
   repos: string[];
+  /** The `--profile` name; `ctx.config` has the profile applied already. */
+  profile?: string;
 }
 
 /** What `xr project create` made. */
@@ -147,7 +150,7 @@ export async function createProject(
   >,
   tx: Tx,
   codebase: string,
-  { branch, repos }: CreatePlan,
+  { branch, repos, profile }: CreatePlan,
 ): Promise<CreatedProject> {
   const { fs } = ctx;
   const slug = branchSlug(branch);
@@ -221,6 +224,7 @@ export async function createProject(
     codebase,
     repos,
     created: isoSeconds(ctx.now()),
+    profile,
   });
   const agents = join(projectDir, "AGENTS.md");
   await writeAgentsStep(
@@ -331,22 +335,6 @@ export async function chooseBranches(
     choices.set(repo, choice);
   }
   return choices;
-}
-
-/** A check that shows one step line and changes nothing. */
-async function check(
-  ctx: Pick<Ctx, "out">,
-  label: string,
-  run: () => Promise<void>,
-): Promise<void> {
-  ctx.out.emit({ type: "step-start", text: label });
-  try {
-    await run();
-  } catch (error) {
-    ctx.out.emit({ type: "step-end", text: label, ok: false });
-    throw error;
-  }
-  ctx.out.emit({ type: "step-end", text: label, ok: true });
 }
 
 function usage(message: string, hint = USAGE_HINT): XrError {

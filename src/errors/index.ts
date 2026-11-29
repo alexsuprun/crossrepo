@@ -32,11 +32,16 @@ export const ERROR_CODES = [
   "uncommitted-changes",
   "programs-still-running",
   "project-drift",
-  "branch-not-merged",
+  "branches-not-merged",
+  "branch-not-pushed",
   "repo-already-in-project",
   "last-repo",
   "checks-failed",
   "reserved-var-name",
+  "profile-not-found",
+  "upgrade-unsupported-install",
+  "upgrade-failed",
+  "package-manager-not-found",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

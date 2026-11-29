@@ -1,14 +1,13 @@
 ---
 title: xr project remove
-description: Remove the worktrees and the folder of a project between the pre-remove and post-remove hooks, keep the branches, and never lose uncommitted work by mistake.
+description: Remove the worktrees and the folder of a project between the pre-remove and post-remove hooks, keep or delete the branches as project.delete-branch says, and never lose uncommitted work by mistake.
 ---
 
-`xr project remove` deletes a project when its work is done. It removes the git worktree of each repo and then the project folder. Before that, it checks that no uncommitted work would be lost and that no program runs in a worktree, and runs your `pre-remove` hook. After the project is gone, it runs your `post-remove` hook. It keeps the branches, unless you give `--delete-branch`.
+`xr project remove` deletes a project when its work is done. It removes the git worktree of each repo and then the project folder. Before that, it checks that no uncommitted work would be lost and that no program runs in a worktree, and runs your `pre-remove` hook. After the project is gone, it runs your `post-remove` hook. It keeps the branches, unless the config key [`project.delete-branch`](#delete-the-branches) says to delete them.
 
 ```sh
 xr project remove <project>
 xr project remove <project> --force
-xr project remove <project> --delete-branch
 xr project remove
 ```
 
@@ -19,10 +18,35 @@ It works in a codebase folder or in a project folder, or with `--codebase-path <
 | Argument or option | What it does |
 | --- | --- |
 | `<project>` | The project to remove: its folder name, such as `feat--login`, or its branch, such as `feat/login`. The folder name is tried first. In a project folder, the default is the current project. |
-| `--force` | Remove the worktrees even when they have uncommitted changes. It skips only this check. It never skips the drift check or the `pre-remove` hook, and it never deletes an unmerged branch. |
-| `--delete-branch` | After each worktree is removed, delete its branch with `git branch -d`. A branch that is not merged stays. |
+| `--force` | Remove the worktrees even when they have uncommitted changes. It skips only this check. It never skips the drift check, the merged check or the `pre-remove` hook. |
+
+No option deletes the branches. Set `project.delete-branch` in the config instead, as below. The option that did this in older versions is gone, and passing it now fails with a usage error and exit code 2.
 
 A project record that is not valid is a warning `invalid-project-record`, and that project is skipped. So the remove of another project goes on, and a project whose own record is not valid is not found (`project-not-found`).
+
+## Delete the branches
+
+The config key `project.delete-branch` decides what happens to the branch of the project in each repo:
+
+| Value | What happens |
+| --- | --- |
+| `none` | The default. The branches stay. |
+| `merged` | The remove first checks that each branch is merged into `origin/<default branch>` of its repo. When one is not, the remove stops with `branches-not-merged` and changes nothing. Else, after each worktree is removed, its branch is deleted with `git branch -D`. |
+| `all` | After each worktree is removed, its branch is deleted with `git branch -D`, also when it is not merged. A branch with commits on no remote gets the warning `branch-not-pushed`, with the command to restore it. |
+
+```yaml
+project:
+  delete-branch: merged
+```
+
+Set it at any config level: in your user config, in the codebase config, or in `.crossrepo/config.local.yaml`. To change it for one run only, set it in `.crossrepo/config.local.yaml`, run the command, then remove that setting again. A profile can set it too, and the saved profile of the project wins over `project.delete-branch`. See [Config](../../guides/config/).
+
+A branch is merged when one of these is true:
+
+- The branch is an ancestor of `origin/<default branch>`, so a normal merge or a fast-forward brought it in. A branch with no own commits counts too.
+- The net change of the branch is already on `origin/<default branch>`, as after a squash merge. `xr` makes a commit with the files of the branch on top of the commit where the branch started (`git commit-tree`), and `git cherry` finds the same change on `origin/<default branch>`. A branch whose files are the same as where it started counts too.
+
+The check uses your local `origin/<default branch>` as it is. `xr` does not run `git fetch`, so after a merge on the server, run `git fetch` in the repo first. The default branch comes from `default-branch` of the repo in the config, else from `origin/HEAD`, else the remove fails with `no-default-branch`. A squash merge is not found when its change was edited during the merge, for example to fix a conflict. It is also not found when `origin/<default branch>` changed lines next to the change of the branch before the squash, because `git cherry` compares patches with their context lines. Then set `delete-branch: all` in `.crossrepo/config.local.yaml`, run the command again, then remove that setting.
 
 ## With no project
 
@@ -46,8 +70,9 @@ The command takes the codebase lock, `.crossrepo/xr.lock`, then runs these check
 
 1. **Drift.** Each folder in the project folder must be a repo of the project record, or `.crossrepo`. Another folder, such as `notes/`, fails with `project-drift`, also with `--force`. Move that folder out of the project folder, then run the command again. Files, such as `AGENTS.md` or your own notes, are not drift. Folders whose name starts with `.`, such as `.idea`, `.vscode` or `.venv`, are not drift either: they are deleted with the project folder.
 2. **Uncommitted changes.** In each worktree folder that exists, `git status` looks for changed, staged and untracked files that git does not ignore. Any such file fails with `uncommitted-changes`. The message lists each worktree with changes and at most 5 of its files. Commits that are not pushed, stashes and ignored files do not count. `--force` skips this check.
-3. **sh.** When `pre-remove` or `post-remove` is set, `sh` must be found, else `sh-not-found`.
-4. **pre-remove.** The `pre-remove` hook runs. A failed line stops the command with `hook-failed`, and the project stays whole.
+3. **Merged branches.** Only with `project.delete-branch: merged`. Each branch that still exists must be merged into `origin/<default branch>`, as in [Delete the branches](#delete-the-branches). Else the command fails with `branches-not-merged`, also with `--force`. A repo with no default branch fails with `no-default-branch`.
+4. **sh.** When `pre-remove` or `post-remove` is set, `sh` must be found, else `sh-not-found`.
+5. **pre-remove.** The `pre-remove` hook runs. A failed line stops the command with `hook-failed`, and the project stays whole.
 
 A worktree folder that is missing, for example one you deleted by hand, is not a failure. A worktree that is on another branch than the project record is not a failure either, and the uncommitted check still runs on it.
 
@@ -65,6 +90,10 @@ project:
 
 Each line gets the same variables as `post-create`, with `CROSSREPO_HOOK` set to `pre-remove`. An `xr` command that changes files, started from the hook, fails with `lock-held`, because this command holds the lock.
 
+## Saved profile
+
+When the project record has `profile: <name>`, from [`xr project create --profile`](../project-create/#arguments-and-options), the remove puts `profiles.<name>` on top of `project`, the same way: the profile `vars` merge over `project.vars`, and a hook list or a `delete-branch` that the profile sets replaces the `project` value. It uses the profile as the config has it now. When the config has no such profile any more, stderr gets the warning `profile-not-found`, and the remove goes on with the hooks, vars and `delete-branch` of `project`. `xr project remove` has no `--profile` option.
+
 ## post-remove
 
 `project.post-remove` in the config is a list of shell lines that clean up after the project is gone. Use it for cleanup that could stop the remove if it ran in `pre-remove`, for example to close the terminal or the cmux workspace that runs `xr`. It runs the same way as `pre-remove`, with one step line `post-remove: <command>` per line, but in the codebase folder, because the project folder is gone.
@@ -75,7 +104,7 @@ project:
     - tmux kill-session -t "$CROSSREPO_PROJECT_NAME" 2>/dev/null || true
 ```
 
-It runs only after every worktree, every branch (with `--delete-branch`) and the project folder are removed. When a step fails, or `pre-remove` fails, `post-remove` does not run.
+It runs only after every worktree, every branch (when `project.delete-branch` is `merged` or `all`) and the project folder are removed. When a step fails, or `pre-remove` fails, `post-remove` does not run.
 
 Each line gets the same variables, with `CROSSREPO_HOOK` set to `post-remove`. `CROSSREPO_PROJECT_PATH` is the project folder that was just removed.
 
@@ -94,10 +123,10 @@ With `--json`, the same warning is in `warnings`. See [Warning codes](#errors). 
 When every check passes, the delete phase runs these steps in this order:
 
 1. **Remove worktree `<repo>`**, one step per repo, in record order: `git worktree remove --force`. This is safe, because the check phase found no uncommitted changes, or you gave `--force`. A program that runs in the worktree, such as a dev server, can write a file while git deletes the folder. Then git fails with `Directory not empty`, and `xr` deletes the rest of the folder and runs `git worktree prune`. When the worktree folder is missing, the step runs `git worktree prune` in that repo instead, and its step line says `(worktree folder missing)`.
-2. **Delete branch `<repo>`**, one step per repo, only with `--delete-branch`: `git branch -d <branch>` in the codebase repo, never `-D`, also with `--force`. When git refuses because the branch is not merged, the branch stays, the warning `branch-not-merged` has the `git branch -D` command to delete it anyway, and the remove goes on. When the repo has no local branch of that name any more, nothing is deleted.
+2. **Delete branch `<repo>`**, one step per repo, only when `project.delete-branch` is `merged` or `all`: `git branch -D <branch>` in the codebase repo. `-D` is safe here, because with `merged` the check phase found each branch merged. `git branch -d` would compare with the main checkout, not with `origin/<default branch>`, and it refuses squash-merged branches. With `merged`, a branch that changed after the check, for example because `pre-remove` committed to it, is not deleted: the step fails with `branches-not-merged`, and the branch is a leftover. With `all`, a branch with commits on no remote gets the warning `branch-not-pushed`, and the remove goes on. When the repo has no local branch of that name any more, nothing is deleted. A remote branch is never deleted.
 3. **Remove project folder**: deletes the project folder with the record and `AGENTS.md`, last.
 
-Without `--delete-branch`, no branch is deleted. These steps have no undo. When a step fails, the command stops, and `error.details.leftovers` lists the step that failed and every step that did not run, each with the command to finish it by hand. When you press Ctrl-C during these steps, the running step ends first, then the command stops, lists the leftovers the same way, and exits with code 130. Undo never runs a hook, so `post-remove` does not run then.
+With `project.delete-branch: none`, no branch is deleted. These steps have no undo. When a step fails, the command stops, and `error.details.leftovers` lists the step that failed and every step that did not run, each with the command to finish it by hand. When you press Ctrl-C during these steps, the running step ends first, then the command stops, lists the leftovers the same way, and exits with code 130. Undo never runs a hook, so `post-remove` does not run then.
 
 ### Remove the current folder
 
@@ -113,43 +142,35 @@ stderr gets one line for each step, the hook output, and the warnings. stdout ge
 feat/login
 
 ✓ api: worktree removed, branch deleted
-✓ web: worktree removed, branch kept: not merged
-  git -C "/home/me/shop/web" branch -D feat/login
+✓ web: worktree removed, branch deleted
 ```
 
 The message of each repo is one of:
 
 - `worktree removed, branch kept`
 - `worktree removed, branch deleted`
-- `worktree removed, branch kept: not merged`
 - `worktree removed, branch already gone`
-- `worktree folder missing, git entry pruned`, with `, branch deleted` and the other branch results added when you give `--delete-branch`
+- `worktree folder missing, git entry pruned`, with `, branch deleted` or `, branch already gone` added when `project.delete-branch` is `merged` or `all`
 
 ## JSON
 
-With `--json`, stdout is one JSON object. `project` is the absolute path. Each repo has `branchDeleted`, which is `true` only when the branch was deleted. A repo with an unmerged branch has `hint`. `notes` is there only when `xr` ran in the removed folder.
+With `--json`, stdout is one JSON object. `project` is the absolute path. Each repo has `branchDeleted`, which is `true` only when the branch was deleted. `notes` is there only when `xr` ran in the removed folder.
 
 ```json
 {
   "ok": true,
   "warnings": [
     {
-      "code": "branch-not-merged",
-      "message": "The branch feat/login of /home/me/shop/web is not merged, so it was kept.",
-      "hint": "To delete it anyway, run `git -C \"/home/me/shop/web\" branch -D feat/login`."
+      "code": "branch-not-pushed",
+      "message": "The branch feat/login of /home/me/shop/web had commits on no remote. It was deleted; its last commit was 1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b.",
+      "hint": "To restore it, run `git -C \"/home/me/shop/web\" branch feat/login 1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b`."
     }
   ],
   "project": "/home/me/shop/.projects/feat--login",
   "branch": "feat/login",
   "repos": [
     { "repo": "api", "status": "ok", "message": "worktree removed, branch deleted", "branchDeleted": true },
-    {
-      "repo": "web",
-      "status": "ok",
-      "message": "worktree removed, branch kept: not merged",
-      "hint": "git -C \"/home/me/shop/web\" branch -D feat/login",
-      "branchDeleted": false
-    }
+    { "repo": "web", "status": "ok", "message": "worktree removed, branch deleted", "branchDeleted": true }
   ]
 }
 ```
@@ -160,10 +181,13 @@ With `--json`, stdout is one JSON object. `project` is the absolute path. Each r
 | --- | --- |
 | `missing-argument` | No `<project>` in a codebase folder, and no picker can open, or the codebase has no project. `error.details` is `{ "argument": "project", "choices": [<name>] }`. The exit code is 2. |
 | `not-a-codebase` | The folder is not a codebase or a project folder. |
-| `reserved-var-name` | A `project.vars` name starts with `CROSSREPO_`, in any case. The message names each such name and the config file that sets it. The hint is `xr codebase doctor`. It comes first, before the picker: no lock, no change. |
+| `reserved-var-name` | A `project.vars` name, or a name in the `vars` of the profile saved in the project record, starts with `CROSSREPO_`, in any case. The message names each such name and the config file that sets it. The hint is `xr codebase doctor`. The `project.vars` check comes first, before the picker; the profile check comes after the picker. Both run before the lock: no change. |
 | `project-not-found` | No project of this codebase has that folder name or branch. `error.details.project` is the name. The hint is `xr project list`. It also comes when the project record is gone by the time the lock is taken, for example when another program deleted it while you picked. Nothing changes. |
 | `project-drift` | A folder in the project folder is not a repo of the project. `error.details` is `{ "path", "folders" }`. Also with `--force`. Nothing changes. |
 | `uncommitted-changes` | A worktree has changed, staged or untracked files. `error.details.worktrees` lists each worktree as `{ "repo", "path", "files" }`. The hint names `--force`. Nothing changes. |
+| `branches-not-merged` | `project.delete-branch` is `merged`, and a branch is not merged into `origin/<default branch>` of its repo. The message lists each repo and branch with the ref it was checked against, such as `api: feat/login (not in origin/main)`. `error.details.branches` lists them as `{ "repo", "branch" }`. The hint says to merge the branch, to run `git fetch` in the repo, or to set `project.delete-branch: all` in `.crossrepo/config.local.yaml`, run the command again, then remove that setting. When the saved profile of the project sets `delete-branch`, the hint names `profiles.<name>.delete-branch` instead. Also with `--force`. Nothing changes, and `pre-remove` does not run. It also comes in the delete phase when a branch changed after the check, for example because `pre-remove` committed to it: then that branch stays, and `error.details.leftovers` lists what is left. |
+| `no-default-branch` | `project.delete-branch` is `merged`, and a repo has no `default-branch` in the config and no `origin/HEAD`. Nothing changes. |
+| `invalid-config` | A config value is not valid, for example `delete-branch: yes`. The message names the file and the key. |
 | `sh-not-found` | `pre-remove` or `post-remove` is set, and Windows has no Git for Windows `sh.exe`. Nothing changes. |
 | `hook-failed` | A `pre-remove` line failed or timed out. The hint names `project.pre-remove`. `error.details` has `command`, `exitCode`, `timedOut` and `hookOutput.lines`. The project stays whole. |
 | `git-failed` | A git command failed. In the delete phase, `error.details.leftovers` lists what is left. |
@@ -175,9 +199,10 @@ Warning codes, in `warnings`:
 
 | Code | When |
 | --- | --- |
-| `branch-not-merged` | `--delete-branch` kept a branch that git says is not merged. The hint has the `git branch -D` command. The exit code stays 0. |
+| `branch-not-pushed` | `project.delete-branch` is `all`, and a deleted branch had commits on no remote. The message gives its last commit, and the hint has the `git -C "<repo>" branch <branch> <commit>` command to restore it. The exit code stays 0. |
 | `programs-still-running` | Programs, such as a dev server, a shell or an editor, had their current folder in a worktree folder. They still run, but their folder is gone. `lines` has one line for each program: the PID, the command and the folder in the project. `xr` sees only the programs of your own user, and only with `lsof` (not on Windows). `xr` itself and the programs that started it do not count, and neither do programs whose folder is the project folder. Stop or restart them. The exit code stays 0. |
 | `invalid-project-record` | A project record is not valid. That project is skipped. With no `<project>` in a project folder whose own record is not valid, it is an error instead, and nothing changes. |
+| `profile-not-found` | The project record names a profile that the config does not have. The message lists the profiles of the config. The remove uses the hooks, vars and `delete-branch` of `project`. |
 | `hook-failed` | A `post-remove` line failed, timed out, or was stopped by Ctrl-C. The project is removed. The hint names the failed or stopped line and every line after it. `lines` has the last 20 lines of the output, when the line printed any. When Ctrl-C comes between two lines, the message names the lines that did not run. The exit code stays 0. |
 
 See [Output and errors](../../output/) for the exit codes.

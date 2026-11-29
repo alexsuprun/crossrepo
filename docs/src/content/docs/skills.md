@@ -58,7 +58,7 @@ You can also open `/plugin`, select `xr` on the **Installed** tab and select **U
 
 | Skill | What it does |
 | --- | --- |
-| `xr` | Runs `xr` with `--json` and `--no-interactive`, reads the result, acts on the error codes, and helps fix the conflicts of `xr project sync`. It never adds `--force` or `--delete-branch` without your yes. |
+| `xr` | Runs `xr` with `--json` and `--no-interactive`, reads the result, acts on the error codes, and helps fix the conflicts of `xr project sync`. It never adds `--force` or changes `project.delete-branch` without your yes. |
 | `xr-init` | Writes a description of each repo, in the config and in the codebase `AGENTS.md`, from the README, manifest and `AGENTS.md` of each repo. It has two modes. **Set up**: in a folder that is not a codebase yet, it runs `xr codebase init` first. **Refresh**: in a codebase, it reads each repo again and proposes only the changes, one at a time. It saves nothing before you agree. |
 | `xr-hooks` | Writes [hooks](../guides/hooks/) in the config level you choose, as POSIX `sh`, and checks them with `xr codebase doctor`. It runs a test create and remove only with your yes. |
 

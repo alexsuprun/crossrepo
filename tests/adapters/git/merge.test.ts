@@ -108,9 +108,32 @@ describe("createGit mergeAutostash", () => {
     expect(await adapter().mergeAutostash(repo, "origin/main")).toEqual({
       result: "merged",
       fastForward: true,
+      newCommits: 1,
       stashKept: false,
     });
     expect(head()).toBe(target);
+  });
+
+  test("counts every commit from the ref that was not on the branch", async () => {
+    pushCommit(origin, { file: "a.txt" });
+    pushCommit(origin, { file: "b.txt" });
+    pushCommit(origin, { file: "c.txt" });
+    git(repo, "fetch", "--quiet", "origin");
+    expect(await adapter().mergeAutostash(repo, "origin/main")).toEqual({
+      result: "merged",
+      fastForward: true,
+      newCommits: 3,
+      stashKept: false,
+    });
+  });
+
+  test("a missing ref is a GitError of the merge itself", async () => {
+    const error = await adapter()
+      .mergeAutostash(repo, "refs/remotes/origin/nope")
+      .catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(GitError);
+    expect((error as GitError).args).toContain("merge");
+    expect((error as GitError).args).not.toContain("rev-list");
   });
 
   test("a fast-forward onto an origin tip that is a merge commit is still fastForward", async () => {
@@ -125,6 +148,7 @@ describe("createGit mergeAutostash", () => {
     expect(await adapter().mergeAutostash(repo, "origin/main")).toEqual({
       result: "merged",
       fastForward: true,
+      newCommits: 2,
       stashKept: false,
     });
     expect(head()).toBe(git(repo, "rev-parse", "origin/main").trim());
@@ -154,6 +178,7 @@ describe("createGit mergeAutostash", () => {
     expect(await adapter().mergeAutostash(repo, "origin/main")).toEqual({
       result: "merged",
       fastForward: false,
+      newCommits: 1,
       stashKept: false,
     });
     expect(parents()).toBe(2);
@@ -168,6 +193,7 @@ describe("createGit mergeAutostash", () => {
     expect(await adapter().mergeAutostash(repo, "origin/main")).toEqual({
       result: "merged",
       fastForward: true,
+      newCommits: 1,
       stashKept: false,
     });
     expect(readFileSync(join(repo, "f.txt"), "utf8")).toBe("base\nmine\n");
@@ -197,6 +223,7 @@ describe("createGit mergeAutostash", () => {
     expect(await adapter().mergeAutostash(repo, "origin/main")).toEqual({
       result: "merged",
       fastForward: true,
+      newCommits: 1,
       stashKept: true,
     });
     expect(head()).toBe(target);
@@ -211,6 +238,7 @@ describe("createGit mergeAutostash", () => {
     expect(await adapter().mergeAutostash(repo, "origin/main")).toEqual({
       result: "merged",
       fastForward: true,
+      newCommits: 1,
       stashKept: false,
     });
   });
@@ -262,11 +290,12 @@ describe("createGit mergeAutostash", () => {
 });
 
 describe("createGit write methods (NFR9)", () => {
-  test("has no commit, add, stash or rebase method: mergeAutostash is the only one that commits", () => {
+  test("has no commit, add, stash or rebase method: mergeAutostash is the only one that commits to a branch", () => {
     const names = Object.keys(adapter());
     expect(names).toContain("mergeAutostash");
+    // `commitTree` writes a commit that no ref points to, for the merged check; it moves no branch.
     expect(
       names.filter((name) => /^(commit|add|stash|rebase)/i.test(name)),
-    ).toEqual([]);
+    ).toEqual(["commitTree"]);
   });
 });

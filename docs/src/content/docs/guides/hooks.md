@@ -14,11 +14,11 @@ crossrepo has 8 hooks. All are lists under `project:` in the config, at any [con
 | `project.pre-create` | In [xr project create](../../commands/project-create/), after its checks and before it makes the project folder. | The codebase folder | The create stops, and nothing is made. |
 | `project.post-create` | At the end of [xr project create](../../commands/project-create/), after the worktrees, the project record and `AGENTS.md` are written. | The project folder | The create is undone. See [When a hook fails](#when-a-hook-fails). |
 | `project.pre-remove` | In [xr project remove](../../commands/project-remove/), after its checks and before anything is deleted. | The project folder | The remove stops, and the project stays as it is. |
-| `project.post-remove` | At the end of [xr project remove](../../commands/project-remove/), after the worktrees, the branches (with `--delete-branch`) and the project folder are removed. | The codebase folder | A warning. The remove still succeeds, with exit code 0. |
+| `project.post-remove` | At the end of [xr project remove](../../commands/project-remove/), after the worktrees, the branches (when [`project.delete-branch`](../../commands/project-remove/#delete-the-branches) is `merged` or `all`) and the project folder are removed. | The codebase folder | A warning. The remove still succeeds, with exit code 0. |
 | `project.pre-repo-add` | In [xr project repo add](../../commands/project-repo-add/), after its checks and before it adds a worktree. | The project folder | The add stops, and nothing is made. |
 | `project.post-repo-add` | At the end of [xr project repo add](../../commands/project-repo-add/), after the worktrees, the project record and `AGENTS.md` are written. | The project folder | The add is undone. |
 | `project.pre-repo-remove` | In [xr project repo remove](../../commands/project-repo-remove/), after its checks and before anything is deleted. | The project folder | The remove stops, and the repos stay. |
-| `project.post-repo-remove` | At the end of [xr project repo remove](../../commands/project-repo-remove/), after the worktrees, the branches (with `--delete-branch`), the record and `AGENTS.md` are done. | The project folder | A warning. The remove still succeeds, with exit code 0. |
+| `project.post-repo-remove` | At the end of [xr project repo remove](../../commands/project-repo-remove/), after the worktrees, the branches (when `project.delete-branch` is `merged` or `all`), the record and `AGENTS.md` are done. | The project folder | A warning. The remove still succeeds, with exit code 0. |
 
 ```yaml
 project:
@@ -90,8 +90,36 @@ project:
 - Each value is plain text. A number or a boolean becomes text, so `3000` is `"3000"` and `true` is `"true"`. YAML reads some values as numbers first, so `1.10` becomes `"1.1"` and `0x10` becomes `"16"`. Quote a value that must stay as written, such as `VERSION: "1.10"`. There are no templates: to combine values, use the shell, as in `"${DB_NAME}_$CROSSREPO_PROJECT_NAME"`.
 - `project.vars` is a map, so it merges key by key across the config levels. A later level wins for the same name.
 - A `project.vars` value wins over a variable of the same name in your environment.
-- A name that starts with `CROSSREPO_`, in any case, such as `crossrepo_port`, is the error `reserved-var-name`. `xr project create`, `xr project remove`, `xr project repo add` and `xr project repo remove` then stop before they change anything, and the message names each name and its config file. [xr codebase doctor](../../commands/codebase-doctor/) reports it too.
+- A name that starts with `CROSSREPO_`, in any case, such as `crossrepo_port`, is the error `reserved-var-name`, also in the `vars` of the [profile](#profiles) in use. `xr project create`, `xr project remove`, `xr project repo add` and `xr project repo remove` then stop before they change anything, and the message names each name and its config file. [xr codebase doctor](../../commands/codebase-doctor/) reports it too.
 - The values come only from the config. One hook line cannot pass a value to the next one.
+
+## Profiles
+
+A profile is a named set of hooks and vars for one kind of project. Put it under `profiles.<name>:` in the config, at any config level. A profile can have only the keys of `project`: `pre-create`, `post-create`, `pre-remove`, `post-remove`, `vars` and `delete-branch`. Any other key gives the warning `unknown-config-key`. A profile with no keys, such as `spike:` with nothing under it, is still a profile.
+
+```yaml
+project:
+  post-create:
+    - npm ci
+  vars:
+    PORT: 3000
+profiles:
+  spike:
+    post-create: []
+    vars:
+      PORT: 4000
+```
+
+`xr project create <branch> --profile <name>` puts the profile on top of `project`, with the same rules as the config levels:
+
+- The profile `vars` merge name by name over `project.vars`. A profile value wins.
+- A hook list that the profile sets replaces the whole `project` list. A hook list that the profile does not set stays as in `project`. So `xr project create feat/x --all --profile spike` runs no `post-create` line, and its hooks get `PORT=4000`.
+
+Each hook line gets, in this order, where a later value wins: your environment, `project.vars`, the profile `vars`, then the 8 built-in variables.
+
+Profiles merge across the config levels like every other key: maps key by key, lists replaced whole. So a `config.local.yaml` can add a var to a profile of the codebase config.
+
+`xr project create` saves the profile name, and only the name, as `profile:` in the [project record](../../commands/project-create/#the-project-record). [`xr project remove`](../../commands/project-remove/#saved-profile) uses the profile of the record, as the config has it at that time. With no `--profile`, nothing changes: `xr project create` runs the `project` hooks and writes no `profile` key. A name that the config has no profile for is the error `profile-not-found`, and the message lists the profiles. You can give only one `--profile`.
 
 ## When a hook fails
 

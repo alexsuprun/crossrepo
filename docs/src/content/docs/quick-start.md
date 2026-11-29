@@ -110,12 +110,7 @@ When the default branch gets new commits, bring them into the project. Give the 
 ```text
 $ xr project sync feat--login
 ✓ api: up to date
-remote: Enumerating objects: 5, done.
-remote: Counting objects: 100% (5/5), done.
-remote: Total 3 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)
-From ~/origins/web
-   dd24034..474093f  main       -> origin/main
-✓ web: fast-forwarded to origin/main
+✓ web: fast-forwarded to origin/main, 1 new commit
 .projects/feat--login
 
 feat/login
@@ -143,7 +138,7 @@ feat/login
 ✓ web: worktree removed, branch kept
 ```
 
-The worktrees and the project folder are gone. The branch `feat/login` stays in each repo. To delete merged branches too, add `--delete-branch`. When a worktree has uncommitted changes, the remove stops and changes nothing, unless you add `--force`. See [xr project remove](../commands/project-remove/).
+The worktrees and the project folder are gone. The branch `feat/login` stays in each repo. To delete merged branches too, set `delete-branch: merged` under `project:` in the config. When a worktree has uncommitted changes, the remove stops and changes nothing, unless you add `--force`. See [xr project remove](../commands/project-remove/).
 
 ## Next
 

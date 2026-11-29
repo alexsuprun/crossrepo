@@ -1,5 +1,5 @@
 import { basename, join } from "node:path";
-import type { Ctx, Tx } from "../domain/ctx.ts";
+import type { Ctx, DeleteBranchMode, Tx } from "../domain/ctx.ts";
 import { type HookName, hookEnv, hookVars } from "../domain/project.ts";
 import { renderProjectRecord } from "../domain/project-record.ts";
 import type { RepoItem } from "../domain/report.ts";
@@ -8,6 +8,7 @@ import { projectAgentsText, writeAgentsText } from "./agents-md.ts";
 import { runHookSteps } from "./hooks.ts";
 import {
   type BranchResult,
+  checkBranchesMerged,
   checkUncommitted,
   deleteBranchFinal,
   isInside,
@@ -21,8 +22,8 @@ import { type ProjectEntry, reloadProject } from "./projects.ts";
 export interface RepoRemoveOptions {
   /** Skip the uncommitted check only (D36). */
   force: boolean;
-  /** Delete each branch with `git branch -d` after its worktree. */
-  deleteBranch: boolean;
+  /** `project.delete-branch`, with the saved profile applied. */
+  deleteBranch: DeleteBranchMode;
 }
 
 /** What `xr project repo remove` did. */
@@ -62,12 +63,13 @@ export async function repoRemoveNames(
 /**
  * The check phase and the delete phase of `xr project repo remove`, run inside
  * a transaction that holds the lock. The checks change nothing: each repo is in
- * the project, at least one repo stays, and no worktree has uncommitted
- * changes (unless `force`), `sh` is found when `pre-repo-remove` or
- * `post-repo-remove` is set, and `pre-repo-remove` passes. Then the `tx.finals`
- * steps remove the worktrees, the branches with `deleteBranch`, and only then
- * write the record and `AGENTS.md`. Last, `post-repo-remove` runs; a failed or
- * stopped line is a `hook-failed` warning. Both hooks run in the project folder.
+ * the project, at least one repo stays, no worktree has uncommitted changes
+ * (unless `force`), each branch is merged when `deleteBranch` is `merged`,
+ * `sh` is found when `pre-repo-remove` or `post-repo-remove` is set, and
+ * `pre-repo-remove` passes. Then the `tx.finals` steps remove the worktrees,
+ * the branches unless `deleteBranch` is `none`, and only then write the record
+ * and `AGENTS.md`. Last, `post-repo-remove` runs; a failed or stopped line is a
+ * `hook-failed` warning. Both hooks run in the project folder.
  */
 export async function removeProjectRepos(
   ctx: Pick<
@@ -121,10 +123,21 @@ export async function removeProjectRepos(
         .map((repo) => ({ repo, path: worktree(repo) })),
       {
         lead: `Removing ${repos.join(", ")}`,
-        hint: `Commit or stash the changes, or run \`xr project repo remove ${repos.join(" ")} --project ${project.name}${deleteBranch ? " --delete-branch" : ""} --force\` to delete them.`,
+        hint: `Commit or stash the changes, or run \`xr project repo remove ${repos.join(" ")} --project ${project.name} --force\` to delete them.`,
       },
     );
   }
+  const checked =
+    deleteBranch === "merged"
+      ? await checkBranchesMerged(
+          ctx,
+          tx.signal,
+          codebase,
+          repos,
+          branch,
+          project.profile,
+        )
+      : undefined;
   const { preRepoRemove, postRepoRemove } = ctx.config;
   if (preRepoRemove.length || postRepoRemove.length) ctx.hooks.findSh();
   const env = (hook: HookName, projectRepos: readonly string[]) =>
@@ -165,11 +178,19 @@ export async function removeProjectRepos(
     ...repos.map((repo) =>
       removeWorktreeFinal(ctx, codebase, projectDir, repo, missing.has(repo)),
     ),
-    ...(deleteBranch
-      ? repos.map((repo) =>
-          deleteBranchFinal(ctx, codebase, repo, branch, branchResults),
-        )
-      : []),
+    ...(deleteBranch === "none"
+      ? []
+      : repos.map((repo) =>
+          deleteBranchFinal(
+            ctx,
+            codebase,
+            repo,
+            branch,
+            deleteBranch,
+            branchResults,
+            checked,
+          ),
+        )),
     {
       label: "Write project record",
       run: () =>
@@ -180,6 +201,7 @@ export async function removeProjectRepos(
             codebase,
             repos: stay,
             created: project.created,
+            profile: project.profile,
           }),
         ),
       manualCleanup: {

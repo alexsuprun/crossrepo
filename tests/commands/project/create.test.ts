@@ -76,18 +76,20 @@ function testEnv(): Record<string, string | undefined> {
 interface RunOptions {
   cwd?: string;
   tty?: boolean;
+  /** Extra vars on top of the test env. */
+  env?: Record<string, string>;
 }
 
 async function run(
   argv: string[],
-  { cwd = codebase, tty = false }: RunOptions = {},
+  { cwd = codebase, tty = false, env = {} }: RunOptions = {},
 ) {
   let stdout = "";
   let stderr = "";
   const code = await main({
     version: "1.2.3",
     argv,
-    env: testEnv(),
+    env: { ...testEnv(), ...env },
     isTTY: { stdin: tty, stdout: tty, stderr: false },
     cwd,
     home: iso.home,
@@ -993,5 +995,182 @@ describe("xr project create: always repos", () => {
     expect(result.code).toBe(0);
     expect(existsSync(join(projects, "feat--x", "api"))).toBe(true);
     expect(existsSync(join(projects, "feat--x", "web"))).toBe(false);
+  });
+});
+
+describe("xr project create --profile", () => {
+  const record = () =>
+    readFileSync(
+      join(projects, "feat--x", ".crossrepo", "project.yaml"),
+      "utf8",
+    );
+
+  test("profile vars merge over project.vars and win over the caller env; the record keeps the name", async () => {
+    writeConfig(
+      [
+        "project:",
+        "  post-create:",
+        '    - printf "%s %s %s" "$A" "$B" "$C" > vars.txt',
+        "  vars:",
+        "    A: 1",
+        "    B: 1",
+        "profiles:",
+        "  p:",
+        "    vars:",
+        "      B: 2",
+        "      C: 3",
+        "",
+      ].join("\n"),
+    );
+    const result = await json([...CREATE, "feat/x", "api", "--profile", "p"], {
+      env: { C: "env" },
+    });
+    expect(result.code).toBe(0);
+    expect(result.data.warnings).toEqual([]);
+    expect(readFileSync(join(projects, "feat--x", "vars.txt"), "utf8")).toBe(
+      "1 2 3",
+    );
+    expect(record()).toBe(
+      `branch: feat/x\ncodebase: ${codebase}\nrepos:\n  - api\ncreated: 2026-10-20T14:03:12Z\nprofile: p\n`,
+    );
+  });
+
+  test("a profile hook list replaces the project list; an unset list stays", async () => {
+    const out = join(iso.root, "ran.txt");
+    writeConfig(
+      [
+        "project:",
+        "  pre-create:",
+        `    - echo pre >> "${out}"`,
+        "  post-create:",
+        `    - echo x >> "${out}"`,
+        `    - echo y >> "${out}"`,
+        "profiles:",
+        "  p:",
+        "    post-create:",
+        `      - echo z >> "${out}"`,
+        "",
+      ].join("\n"),
+    );
+    const result = await json([...CREATE, "feat/x", "api", "--profile", "p"]);
+    expect(result.code).toBe(0);
+    expect(readFileSync(out, "utf8").trim().split(/\r?\n/)).toEqual([
+      "pre",
+      "z",
+    ]);
+  });
+
+  test("without --profile, the profiles do nothing and the record has no profile", async () => {
+    const out = join(iso.root, "ran.txt");
+    writeConfig(
+      [
+        "project:",
+        "  post-create:",
+        `    - echo x >> "${out}"`,
+        "profiles:",
+        "  p:",
+        "    post-create:",
+        `      - echo z >> "${out}"`,
+        "",
+      ].join("\n"),
+    );
+    const result = await json([...CREATE, "feat/x", "api"]);
+    expect(result.code).toBe(0);
+    expect(readFileSync(out, "utf8").trim()).toBe("x");
+    expect(record()).not.toContain("profile");
+  });
+
+  test("a profile with no keys: the create runs with the project hooks and saves the name", async () => {
+    writeConfig("profiles:\n  spike:\n");
+    const result = await json([
+      ...CREATE,
+      "feat/x",
+      "api",
+      "--profile",
+      "spike",
+    ]);
+    expect(result.code).toBe(0);
+    expect(record()).toEndWith("profile: spike\n");
+  });
+
+  test("an unknown profile: profile-not-found with the profile names, exit 1, nothing made", async () => {
+    writeConfig("profiles:\n  p: {}\n  q:\n    vars:\n      A: 1\n");
+    const before = state();
+    const result = await json([
+      ...CREATE,
+      "feat/x",
+      "api",
+      "--profile",
+      "nope",
+    ]);
+    expect(result.code).toBe(1);
+    expect(result.data.error).toEqual({
+      code: "profile-not-found",
+      message: "The config has no profile named `nope`. Profiles: `p`, `q`.",
+      hint: "Use a profile of the config, or add `profiles.nope` to it.",
+    });
+    expect(state()).toEqual(before);
+    expect(existsSync(lockFile)).toBe(false);
+  });
+
+  test("an unknown profile with no profiles in the config says so", async () => {
+    const result = await json([
+      ...CREATE,
+      "feat/x",
+      "api",
+      "--profile",
+      "nope",
+    ]);
+    expect(result.code).toBe(1);
+    expect(result.data.error.message).toBe(
+      "The config has no profile named `nope`. It has no profiles.",
+    );
+  });
+
+  test("a reserved name in a profile: reserved-var-name naming the file, nothing made", async () => {
+    writeConfig("profiles:\n  p:\n    vars:\n      CROSSREPO_X: 1\n");
+    const before = state();
+    const result = await json([...CREATE, "feat/x", "api", "--profile", "p"]);
+    expect(result.code).toBe(1);
+    expect(result.data.error.code).toBe("reserved-var-name");
+    expect(result.data.error.message).toBe(
+      `Reserved var names in \`profiles.p.vars\`: \`CROSSREPO_X\` (${configFile}).`,
+    );
+    expect(state()).toEqual(before);
+  });
+
+  test("a reserved name in a profile not in use: the create runs", async () => {
+    writeConfig(
+      "profiles:\n  p:\n    vars:\n      CROSSREPO_X: 1\n  q:\n    vars:\n      OK: 1\n",
+    );
+    expect((await json([...CREATE, "feat/x", "api"])).code).toBe(0);
+    expect(
+      (await json([...CREATE, "feat/y", "api", "--profile", "q"])).code,
+    ).toBe(0);
+  });
+
+  test("an unknown key in a profile: an unknown-config-key warning, the create runs", async () => {
+    writeConfig("profiles:\n  p:\n    repos: [web]\n");
+    const result = await json([...CREATE, "feat/x", "api", "--profile", "p"]);
+    expect(result.code).toBe(0);
+    expect(result.data.warnings).toHaveLength(1);
+    expect(result.data.warnings[0].code).toBe("unknown-config-key");
+    expect(result.data.warnings[0].message).toContain("profiles.p.repos");
+    expect(existsSync(join(projects, "feat--x", "web"))).toBe(false);
+  });
+
+  test("a second --profile is a usage error", async () => {
+    writeConfig("profiles:\n  p: {}\n  q: {}\n");
+    const result = await json([
+      ...CREATE,
+      "feat/x",
+      "api",
+      "--profile",
+      "p",
+      "--profile",
+      "q",
+    ]);
+    expect(result.code).toBe(2);
+    expect(result.data.error.code).toBe("usage");
   });
 });

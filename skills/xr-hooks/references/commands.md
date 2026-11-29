@@ -14,12 +14,16 @@ Options:
   --codebase-path <path>  path to the codebase
   --json                  print the result as one JSON object
   --no-interactive        never ask questions
-  --verbose               print the stack trace of an internal error
+  --verbose               print the stack trace of an internal error, git's full
+                          output of `xr codebase pull`, and git's fetch output
+                          of `xr project create` and `xr project sync`
   -h, --help              print this help
 
 Commands:
   doctor                  check the codebase or the project of this folder;
                           print each problem with its fix
+  upgrade [options]       install the latest crossrepo with the package manager
+                          that installed xr
   config                  show the config
   codebase                set up and change the codebase
   project                 make and change projects
@@ -34,6 +38,18 @@ check the codebase or the project of this folder; print each problem with its
 fix
 
 Options:
+  -h, --help  print this help
+```
+
+## xr upgrade
+
+```text
+Usage: xr upgrade [options]
+
+install the latest crossrepo with the package manager that installed xr
+
+Options:
+  --check     only print the current and the latest version
   -h, --help  print this help
 ```
 
@@ -143,13 +159,14 @@ Usage: xr project create [options] <branch> [repo...] | <branch> --all
 make a project folder with a worktree of each chosen repo on one branch
 
 Arguments:
-  branch      the branch of the project
-  repo        the repos of the project; repos with always: true are added too;
-              default: pick them
+  branch            the branch of the project
+  repo              the repos of the project; repos with always: true are added
+                    too; default: pick them
 
 Options:
-  --all       use every repo of the codebase
-  -h, --help  print this help
+  --all             use every repo of the codebase
+  --profile <name>  put the hooks and vars of profiles.<name> on top of project
+  -h, --help        print this help
 ```
 
 ## xr project list
@@ -210,16 +227,16 @@ Options:
 ```text
 Usage: xr project remove [options] [project]
 
-remove the worktrees and the folder of one project; keep the branches
+remove the worktrees and the folder of one project; `project.delete-branch`
+decides what happens to the branches
 
 Arguments:
-  project          the project folder name or branch; default: the current
-                   project, after a yes/no question in a terminal
+  project     the project folder name or branch; default: the current project,
+              after a yes/no question in a terminal
 
 Options:
-  --force          remove worktrees even when they have uncommitted changes
-  --delete-branch  also delete each merged branch with `git branch -d`
-  -h, --help       print this help
+  --force     remove worktrees even when they have uncommitted changes
+  -h, --help  print this help
 ```
 
 ## xr project repo add
@@ -252,7 +269,6 @@ Options:
   --project <project>  the project folder name or branch; default: the current
                        project
   --force              remove worktrees even when they have uncommitted changes
-  --delete-branch      also delete each merged branch with `git branch -d`
   -h, --help           print this help
 ```
 
