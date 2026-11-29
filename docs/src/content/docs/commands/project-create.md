@@ -20,6 +20,7 @@ It works only in a codebase folder, or with `--codebase-path <path>`. In a proje
 | `<branch>` | The branch of the project. It is required. |
 | `<repo>...` | The repos of the project, by their names in the config. The project gets them in config order, each one once. The repos with `always: true` are added too, see [Repos in every project](#repos-in-every-project). |
 | `--all` | Use every repo of the config. A repo that is not on disk is an error, never skipped. |
+| `--profile <name>` | Put the hooks and vars of `profiles.<name>` on top of `project`, and save the name in the project record. See [Profiles](../../guides/hooks/#profiles). Only one `--profile` per run. |
 
 You cannot give repo names and `--all` together. A branch name with `<`, `>`, `:`, `|`, `"`, `?` or `*` is a usage error on every OS, because Windows does not allow these characters in a folder name.
 
@@ -110,7 +111,7 @@ repos:
 created: 2026-10-20T14:03:12Z
 ```
 
-`codebase` is the absolute path of the codebase in the form of your OS. `repos` is in config order. `created` is the time in UTC, to the second.
+`codebase` is the absolute path of the codebase in the form of your OS. `repos` is in config order. `created` is the time in UTC, to the second. With `--profile <name>`, the record has one more key at the end, `profile: <name>`: the name only, not the values. [`xr project remove`](../project-remove/#saved-profile) reads it. `xr project repo add` and `xr project repo remove` keep it.
 
 ## pre-create
 
@@ -144,7 +145,7 @@ On macOS and Linux, `xr` uses `/bin/sh`. On Windows, it finds `git.exe` on `PATH
 
 ### Variables
 
-Each line of `pre-create` and `post-create` gets the environment of `xr`, then the values of `project.vars`, then these 7 variables. A later name wins, so the 7 variables always win. On Windows, names match with case ignored.
+Each line of `pre-create` and `post-create` gets the environment of `xr`, then the values of `project.vars`, then the `vars` of the `--profile` profile, then these 7 variables. A later name wins, so the 7 variables always win. On Windows, names match with case ignored.
 
 | Variable | Value |
 | --- | --- |
@@ -158,7 +159,7 @@ Each line of `pre-create` and `post-create` gets the environment of `xr`, then t
 
 A `project.vars` value can be text, a number or a boolean. A number or a boolean is passed as text: `5432` becomes `"5432"` and `true` becomes `"true"`. A list or a map is `invalid-config`.
 
-A `project.vars` name may not start with `CROSSREPO_`, in any case, since these names belong to `xr`. With such a name, the command fails with `reserved-var-name` before it opens a picker or changes anything. [`xr codebase doctor`](../codebase-doctor/) lists each such name with its file.
+A `project.vars` name, or a name in the `vars` of the `--profile` profile, may not start with `CROSSREPO_`, in any case, since these names belong to `xr`. With such a name, the command fails with `reserved-var-name` before it opens a picker or changes anything. [`xr codebase doctor`](../codebase-doctor/) lists each such name with its file.
 
 ## Undo
 
@@ -209,7 +210,8 @@ With `--json`, stdout is one JSON object. `project` is the absolute path. Each r
 | `missing-argument` | No repo names and no `--all`, and no picker can open, or no repo is on disk. `error.details` is `{ "argument": "repos", "choices": [<name>] }`. The exit code is 2. |
 | `not-a-codebase` | The folder is not a codebase. A project folder is not accepted either. |
 | `invalid-config` | The config is not valid, for example a `project.vars` value is a list or a map. |
-| `reserved-var-name` | A `project.vars` name starts with `CROSSREPO_`, in any case. The message names each such name and the config file that sets it. The hint is `xr codebase doctor`. It comes first, before the picker: no lock, no change. |
+| `reserved-var-name` | A `project.vars` name, or a name in the `vars` of the `--profile` profile, starts with `CROSSREPO_`, in any case. The message names each such name and the config file that sets it. The hint is `xr codebase doctor`. It comes first, before the picker: no lock, no change. |
+| `profile-not-found` | The config has no profile with the `--profile` name. The message lists the profiles of the config, or says it has none. It comes first, before the picker: no lock, no change. |
 | `repo-not-found` | A repo name is not in the config. The hint names `xr codebase repo list`. |
 | `repos-not-ready` | A chosen repo, or a repo with `always: true`, is not on disk, also with `--all`. `error.details.repos` has one row per repo. The hint names `xr codebase clone`. |
 | `project-exists` | The project folder exists. `error.details.path` is the path. |

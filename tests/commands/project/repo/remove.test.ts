@@ -57,6 +57,17 @@ describe("xr project repo remove: success", () => {
     expect(env.chdirs).toEqual([]);
   });
 
+  test("the profile of the record stays", async () => {
+    writeFile(
+      join(env.login, ".crossrepo", "project.yaml"),
+      `${t.record()}profile: p\n`,
+    );
+    const result = await t.json([...REMOVE, "web"], { cwd: env.login });
+    expect(result.code).toBe(0);
+    expect(t.record()).toEndWith("profile: p\n");
+    expect(t.recordRepos()).toEqual(["api", "docs"]);
+  });
+
   test("several repos in a codebase folder with --project: record order, once each", async () => {
     const result = await t.json([
       ...REMOVE,

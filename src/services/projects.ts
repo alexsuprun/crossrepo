@@ -27,6 +27,8 @@ export interface ProjectEntry {
   repos: string[];
   /** Absent in an old record. */
   created?: string;
+  /** The profile of `xr project create --profile`; absent when none was given. */
+  profile?: string;
 }
 
 export interface ScanOptions {
@@ -117,9 +119,16 @@ export function projectEntries(
 export function toEntry(
   name: string,
   folder: string,
-  { branch = "", repos, created }: ProjectRecord,
+  { branch = "", repos, created, profile }: ProjectRecord,
 ): ProjectEntry {
-  return { name, path: folder, branch, repos, created };
+  return {
+    name,
+    path: folder,
+    branch,
+    repos,
+    created,
+    ...(profile === undefined ? {} : { profile }),
+  };
 }
 
 /**

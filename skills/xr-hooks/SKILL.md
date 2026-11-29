@@ -16,9 +16,11 @@ Write crossrepo project hooks that work on the first run, in the config file the
 
 ## 1. Read the config
 
-Run `xr config show --json --no-interactive`. Tell the user which hooks and `project.vars` exist already, and the file each one comes from.
+Run `xr config show --json --no-interactive`. Tell the user which hooks, `project.vars` and `profiles.<name>.*` keys exist already, and the file each one comes from.
 
-## 2. Ask the level
+## 2. Ask the place
+
+Ask whether the hook or var is for every project (`project:`) or only for projects made with `--profile <name>` (`profiles.<name>:`). Then ask the level:
 
 | Level | File | Who gets the hook |
 | --- | --- | --- |
@@ -43,6 +45,7 @@ All 4 hooks are lists under `project:`. `pre-` hooks check, `post-` hooks do the
 | `post-remove` | codebase folder | After the project is removed. | Only a warning. |
 
 - Only `xr project create` and `xr project remove` run hooks.
+- For one kind of project only, put the same keys under `profiles.<name>:` instead of `project:`. `xr project create --profile <name>` uses it, and `xr project remove` uses the profile saved in the project record. Profile `vars` merge over `project.vars`; a profile hook list replaces the `project` list.
 - Each list item is its own `sh -c`, in list order. The first line that fails stops the hook.
 - stdin is closed, so a line cannot ask questions.
 - Each line can run for 10 minutes, then it fails.
@@ -53,10 +56,10 @@ All 4 hooks are lists under `project:`. `pre-` hooks check, `post-` hooks do the
 
 - The 7 built-in vars: `CROSSREPO_HOOK`, `CROSSREPO_CODEBASE_PATH`, `CROSSREPO_CODEBASE_NAME`, `CROSSREPO_PROJECT_PATH`, `CROSSREPO_PROJECT_NAME`, `CROSSREPO_PROJECT_BRANCH`, `CROSSREPO_PROJECT_REPOS` (one repo per line; it includes the repos with `always: true` that `xr project create` added).
 - Do not write a `post-create` hook that links or adds a shared repo to each project. Set `always: true` on that repo instead: a hook cannot add a repo, because an `xr` command started by a hook fails with `lock-held`.
-- Each `project.vars` entry, under its exact name.
+- Each `project.vars` entry, and each `vars` entry of the profile in use, under its exact name.
 - In `pre-create` and `post-remove`, the project folder and the worktrees do not exist.
-- Never give a `project.vars` entry a name that starts with `CROSSREPO_`, in any case. That is the error `reserved-var-name`.
-- Give each `project.vars` entry a name that `sh` can use: `[A-Za-z_][A-Za-z0-9_]*`.
+- Never give a `project.vars` or profile `vars` entry a name that starts with `CROSSREPO_`, in any case. That is the error `reserved-var-name`.
+- Give each `project.vars` or profile `vars` entry a name that `sh` can use: `[A-Za-z_][A-Za-z0-9_]*`.
 - Values are text. Quote a value that must stay as written, such as `VERSION: "1.10"`.
 
 ## 5. Write the lines

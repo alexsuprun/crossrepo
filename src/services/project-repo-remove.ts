@@ -137,6 +137,7 @@ export async function removeProjectRepos(
             codebase,
             repos: stay,
             created: project.created,
+            profile: project.profile,
           }),
         ),
       manualCleanup: {

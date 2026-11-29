@@ -29,7 +29,7 @@ It works in a codebase folder and in a project folder. In a project folder it sh
 
 ## Output
 
-Each line is `key = value`, then the source file. Keys are in dotted form, for example `project.vars.PORT`. A source path is relative to the codebase folder or to `~`. A hook list prints the key and the source, and then one command per line.
+Each line is `key = value`, then the source file. Keys are in dotted form, for example `project.vars.PORT`. A source path is relative to the codebase folder or to `~`. A hook list prints the key and the source, and then one command per line. Each key of a [profile](../../guides/hooks/#profiles) is listed the same way, such as `profiles.spike.vars.PORT`, with its source file.
 
 ```text
 name                = shop                  .crossrepo/config.yaml

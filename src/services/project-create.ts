@@ -27,6 +27,8 @@ import {
 export interface CreatePlan {
   branch: string;
   repos: string[];
+  /** The `--profile` name; `ctx.config` has the profile applied already. */
+  profile?: string;
 }
 
 /** What `xr project create` made. */
@@ -147,7 +149,7 @@ export async function createProject(
   >,
   tx: Tx,
   codebase: string,
-  { branch, repos }: CreatePlan,
+  { branch, repos, profile }: CreatePlan,
 ): Promise<CreatedProject> {
   const { fs } = ctx;
   const slug = branchSlug(branch);
@@ -220,6 +222,7 @@ export async function createProject(
     codebase,
     repos,
     created: isoSeconds(ctx.now()),
+    profile,
   });
   const agents = join(projectDir, "AGENTS.md");
   await writeAgentsStep(

@@ -50,9 +50,19 @@ export interface ConfigView {
   postRemove: string[];
   /** The merged `project.vars`; numbers and booleans are text already. */
   vars: Record<string, string>;
+  /** The merged `profiles`, by name. */
+  profiles: Record<string, ProfileView>;
   /** The keys of any level that the schema does not know, with the files that set them. */
   unknownKeys: UnknownConfigKey[];
 }
+
+/** One merged profile. A hook list the profile does not set is `undefined`. */
+export type ProfileView = Partial<
+  Pick<
+    ConfigView,
+    "preCreate" | "postCreate" | "preRemove" | "postRemove" | "vars"
+  >
+>;
 
 /** A config key the schema does not know (D56). */
 export interface UnknownConfigKey {

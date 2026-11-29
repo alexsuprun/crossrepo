@@ -144,13 +144,14 @@ Usage: xr project create [options] <branch> [repo...] | <branch> --all
 make a project folder with a worktree of each chosen repo on one branch
 
 Arguments:
-  branch      the branch of the project
-  repo        the repos of the project; repos with always: true are added too;
-              default: pick them
+  branch            the branch of the project
+  repo              the repos of the project; repos with always: true are added
+                    too; default: pick them
 
 Options:
-  --all       use every repo of the codebase
-  -h, --help  print this help
+  --all             use every repo of the codebase
+  --profile <name>  put the hooks and vars of profiles.<name> on top of project
+  -h, --help        print this help
 ```
 
 ## xr project list

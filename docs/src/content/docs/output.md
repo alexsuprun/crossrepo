@@ -116,7 +116,8 @@ Without `--json`, an error goes to stderr and stdout stays empty.
 | `repo-already-in-project` | `xr project repo add` got a repo that is in the project already. Nothing changes. |
 | `last-repo` | `xr project repo remove` would remove every repo of the project. Use `xr project remove` to remove the whole project. Nothing changes. |
 | `checks-failed` | A doctor command, such as [`xr codebase doctor`](../commands/codebase-doctor/) or [`xr doctor`](../commands/doctor/), found at least one check item with the status `error`. `checks` lists every item as `{ "id", "status", "message"?, "fix"? }`, next to `error`. |
-| `reserved-var-name` | `xr project create` or `xr project remove` found a `project.vars` name that starts with `CROSSREPO_`, in any case. The message names each name and its config file. Nothing changes. Run `xr codebase doctor`. |
+| `reserved-var-name` | `xr project create` or `xr project remove` found a name in `project.vars`, or in the `vars` of the profile in use, that starts with `CROSSREPO_`, in any case. The message names each name and its config file. Nothing changes. Run `xr codebase doctor`. |
+| `profile-not-found` | `xr project create --profile <name>` got a name that the config has no profile for. The message lists the profiles of the config. Nothing changes. As a warning, see below. |
 | `lock-held` | Another `xr` command that changes files is running in this codebase. The message has its process ID (pid). Wait for it to end, then run the command again. `xr` does not wait or retry. |
 | `interrupted` | You pressed Ctrl-C, or Ctrl-C or Escape in a picker or a yes/no question, or you answered No to a yes/no question. The steps that were done are undone. When an undo fails, or after a second Ctrl-C, `error.details.leftovers` lists each thing left as `{ "what", "path", "command" }`. `xr codebase clone`, `xr codebase pull` and `xr project sync` also put `repos` next to `error`: each repo done before Ctrl-C keeps its status, the repo that was running is `skipped` with the message `interrupted` when Ctrl-C stopped it (else it keeps its own result), and each repo not reached yet is `skipped` with the message `interrupted`. The exit code is 130. |
 
@@ -128,6 +129,7 @@ Warning codes, in `warnings`:
 | `stale-lock` | The codebase lock belonged to a process that is not running any more, so `xr` took it over. The message has the old process ID. |
 | `programs-still-running` | `xr project remove` removed the project, but programs, such as a dev server, still run in a folder of it. `lines` has the PID, command and folder of each one. The exit code stays 0. |
 | `branch-not-merged` | `xr project remove --delete-branch` kept a branch because git says it is not merged. The hint has the `git branch -D` command to delete it anyway. The exit code stays 0. |
+| `profile-not-found` | `xr project remove` read a project record whose profile the config does not have any more. The remove uses the hooks and vars of `project`. |
 | `hook-failed` | A `post-remove` line of `xr project remove` failed, timed out, or was stopped by Ctrl-C, after the project was removed. `lines` has the last 20 lines of its output. The exit code stays 0. |
 
 New commands add new codes. A script must handle a code that it does not know as a failure.

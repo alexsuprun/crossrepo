@@ -366,6 +366,51 @@ describe("reserved var names", () => {
     expect(error.hint).toBe("xr codebase doctor");
   });
 
+  test("reservedVars gives each bad name of a profile with the profile and its file", () => {
+    writeConfig(
+      "project:\n  vars:\n    PORT: 1\nprofiles:\n  p:\n    vars:\n      CROSSREPO_X: 1\n      OK: 2",
+    );
+    const local = join(codebase, ".crossrepo", "config.local.yaml");
+    writeFile(local, "profiles:\n  q:\n    vars:\n      crossrepo_y: 1\n");
+    expect(reservedVars(config())).toEqual([
+      { name: "CROSSREPO_X", file: configFile, profile: "p" },
+      { name: "crossrepo_y", file: local, profile: "q" },
+    ]);
+  });
+
+  test("rejectReservedVars names project.vars and each profile on its own", () => {
+    writeConfig(
+      "project:\n  vars:\n    CROSSREPO_A: 1\nprofiles:\n  p:\n    vars:\n      CROSSREPO_X: 1",
+    );
+    expect(() => rejectReservedVars(config(), "p")).toThrow(
+      `Reserved var names in \`project.vars\`: \`CROSSREPO_A\` (${configFile}). Reserved var names in \`profiles.p.vars\`: \`CROSSREPO_X\` (${configFile}).`,
+    );
+  });
+
+  test("rejectReservedVars checks only the profile in use", () => {
+    writeConfig(
+      "profiles:\n  p:\n    vars:\n      CROSSREPO_X: 1\n  q:\n    vars:\n      OK: 1",
+    );
+    expect(() => rejectReservedVars(config())).not.toThrow();
+    expect(() => rejectReservedVars(config(), "q")).not.toThrow();
+    expect(() => rejectReservedVars(config(), "p")).toThrow(
+      `Reserved var names in \`profiles.p.vars\`: \`CROSSREPO_X\` (${configFile}).`,
+    );
+  });
+
+  test("codebaseChecks reports a profile var by its full key", async () => {
+    writeConfig("profiles:\n  p:\n    vars:\n      CROSSREPO_X: 1");
+    const items = await codebaseChecks(ctx(), codebase);
+    expect(items.filter((item) => item.id === "reserved-var-name")).toEqual([
+      {
+        id: "reserved-var-name",
+        status: "error",
+        message: "profiles.p.vars.CROSSREPO_X",
+        fix: `rename \`profiles.p.vars.CROSSREPO_X\` in \`${configFile}\``,
+      },
+    ]);
+  });
+
   test("rejectReservedVars does nothing with no bad name", () => {
     writeConfig("project:\n  vars:\n    PORT: 2");
     expect(() => rejectReservedVars(config())).not.toThrow();

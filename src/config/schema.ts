@@ -28,6 +28,16 @@ export const fileSchema = z.object({
   ...rootShape,
   repos: z.record(z.string(), z.object(repoShape).nullish()).nullish(),
   project: z.object(projectShape).nullish(),
+  // A profile with no keys is still a profile, so `--profile <name>` finds it.
+  profiles: z
+    .record(
+      z.string(),
+      z
+        .object(projectShape)
+        .nullish()
+        .transform((profile) => profile ?? {}),
+    )
+    .nullish(),
 });
 
 /** The same as `fileSchema`, used only to collect unknown keys (D56). */
@@ -35,12 +45,17 @@ export const strictFileSchema = z.strictObject({
   ...rootShape,
   repos: z.record(z.string(), z.strictObject(repoShape).nullish()).nullish(),
   project: z.strictObject(projectShape).nullish(),
+  profiles: z
+    .record(z.string(), z.strictObject(projectShape).nullish())
+    .nullish(),
 });
 
 /** The known keys of the map at `path`, for the did-you-mean hint. */
 export function knownKeys(path: readonly PropertyKey[]): string[] {
   if (path.length === 0) return Object.keys(fileSchema.shape);
-  if (path[0] === "project") return Object.keys(projectShape);
+  if (path[0] === "project" || path[0] === "profiles") {
+    return Object.keys(projectShape);
+  }
   return Object.keys(repoShape);
 }
 
@@ -57,11 +72,16 @@ export interface ConfigValues {
       always?: boolean;
     }
   >;
-  project?: {
-    "pre-create"?: string[];
-    "post-create"?: string[];
-    "pre-remove"?: string[];
-    "post-remove"?: string[];
-    vars?: Record<string, string>;
-  };
+  project?: ProjectValues;
+  /** Named sets of `project` keys; `xr project create --profile` puts one on top of `project`. */
+  profiles?: Record<string, ProjectValues>;
+}
+
+/** The keys of `project`, and of each profile. */
+export interface ProjectValues {
+  "pre-create"?: string[];
+  "post-create"?: string[];
+  "pre-remove"?: string[];
+  "post-remove"?: string[];
+  vars?: Record<string, string>;
 }
