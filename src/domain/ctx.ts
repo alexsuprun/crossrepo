@@ -50,6 +50,8 @@ export interface ConfigView {
   postRemove: string[];
   /** The merged `project.vars`; numbers and booleans are text already. */
   vars: Record<string, string>;
+  /** The merged `project.delete-branch`; `none` when not set. */
+  deleteBranch: DeleteBranchMode;
   /** The merged `profiles`, by name. */
   profiles: Record<string, ProfileView>;
   /** The keys of any level that the schema does not know, with the files that set them. */
@@ -60,9 +62,20 @@ export interface ConfigView {
 export type ProfileView = Partial<
   Pick<
     ConfigView,
-    "preCreate" | "postCreate" | "preRemove" | "postRemove" | "vars"
+    | "preCreate"
+    | "postCreate"
+    | "preRemove"
+    | "postRemove"
+    | "vars"
+    | "deleteBranch"
   >
 >;
+
+/**
+ * `project.delete-branch`: keep the project branches (`none`), delete them only
+ * when each is merged into `origin/<default branch>` (`merged`), or always (`all`).
+ */
+export type DeleteBranchMode = "none" | "merged" | "all";
 
 /** A config key the schema does not know (D56). */
 export interface UnknownConfigKey {
@@ -176,6 +189,49 @@ export interface CtxGit {
     branch: string,
     options: GitCallOptions & { force: boolean },
   ): Promise<void>;
+  /** The object name of `ref` (`git rev-parse --verify`), or `undefined` when it is missing. */
+  revision(
+    dir: string,
+    ref: string,
+    options?: GitCallOptions,
+  ): Promise<string | undefined>;
+  /** `git merge-base --is-ancestor <commit> <of>`. A missing ref is a `GitError`. */
+  isAncestor(
+    dir: string,
+    commit: string,
+    of: string,
+    options?: GitCallOptions,
+  ): Promise<boolean>;
+  /** `git merge-base <a> <b>`, or `undefined` when they have no common history. */
+  mergeBase(
+    dir: string,
+    a: string,
+    b: string,
+    options?: GitCallOptions,
+  ): Promise<string | undefined>;
+  /**
+   * `git commit-tree <tree> -p <parent>` with a fixed identity: a commit that no
+   * ref points to. Gives its hash.
+   */
+  commitTree(
+    dir: string,
+    tree: string,
+    parent: string,
+    options?: GitCallOptions,
+  ): Promise<string>;
+  /** `git cherry <upstream> <head>` marks a commit with `-`: its change is already on `upstream`. */
+  cherry(
+    dir: string,
+    upstream: string,
+    head: string,
+    options?: GitCallOptions,
+  ): Promise<boolean>;
+  /** The commits of the local `branch` that are on no remote-tracking branch. */
+  unpushedCommits(
+    dir: string,
+    branch: string,
+    options?: GitCallOptions,
+  ): Promise<string[]>;
   /** The checked-out branch, or `undefined` for a detached HEAD. */
   currentBranch(
     dir: string,

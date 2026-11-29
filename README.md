@@ -12,7 +12,7 @@ When one change touches many repos, you make the same branch in each repo, keep 
 
 - **One command for many repos.** `xr project create feat/login --all` makes the branch `feat/login` in every repo of the codebase.
 - **One folder for each change.** Each project is a folder with one git worktree per repo. You can work on two changes at the same time, and your main repos never switch branches.
-- **Safe to clean up.** `xr project remove` stops when a worktree has uncommitted changes, unless you add `--force`. It keeps your branches, and with `--delete-branch` it deletes only merged branches.
+- **Safe to clean up.** `xr project remove` stops when a worktree has uncommitted changes, unless you add `--force`. It keeps your branches, unless you set `project.delete-branch`: `merged` deletes only branches merged into the default branch, also squash-merged ones, and `all` deletes them always.
 - **Made for scripts and agents.** Every command gives the same result as JSON with `--json`. `xr` writes an `AGENTS.md` that tells AI agents about the codebase and its repos.
 
 ## Install

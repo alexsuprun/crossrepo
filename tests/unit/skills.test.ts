@@ -25,7 +25,7 @@ const EXPECTED_SKILLS = [...SKILL_FOLDERS].sort();
 const WARNING_CODES = [
   "unknown-config-key",
   "stale-lock",
-  "branch-not-merged",
+  "branch-not-pushed",
   "hook-failed",
 ];
 // Kebab-case words in skills that are not codes: the hook names.

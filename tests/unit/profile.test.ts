@@ -21,6 +21,7 @@ function config(over: Partial<ConfigView> = {}): ConfigView {
     preRemove: ["pr"],
     postRemove: ["po"],
     vars: { A: "1", B: "1" },
+    deleteBranch: "merged",
     profiles: {},
     unknownKeys: [],
     ...over,
@@ -45,6 +46,12 @@ describe("withProfile", () => {
     expect(view.preRemove).toEqual([]);
     expect(view.preCreate).toEqual(["pre-x"]);
     expect(view.postRemove).toEqual(["po"]);
+  });
+
+  test("a profile deleteBranch replaces the project value; an unset one keeps it", () => {
+    const view = config({ profiles: { p: { deleteBranch: "all" }, q: {} } });
+    expect(withProfile(view, "p").deleteBranch).toBe("all");
+    expect(withProfile(view, "q").deleteBranch).toBe("merged");
   });
 
   test("keeps every other field", () => {

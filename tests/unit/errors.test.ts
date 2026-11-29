@@ -60,14 +60,16 @@ describe("ERROR_CODES", () => {
       "checks-failed",
       "reserved-var-name",
       "profile-not-found",
+      "branches-not-merged",
     ] as const) {
       expect(ERROR_CODES).toContain(code);
       expect(exitCodeFor(new XrError({ code, message: "x" }))).toBe(1);
     }
   });
 
-  test("holds the warning code branch-not-merged", () => {
-    expect(ERROR_CODES).toContain("branch-not-merged");
+  test("holds the warning code branch-not-pushed; branch-not-merged is gone", () => {
+    expect(ERROR_CODES).toContain("branch-not-pushed");
+    expect(ERROR_CODES as readonly string[]).not.toContain("branch-not-merged");
   });
 
   test("holds the lock and Ctrl-C codes", () => {

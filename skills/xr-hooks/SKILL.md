@@ -45,7 +45,7 @@ All 4 hooks are lists under `project:`. `pre-` hooks check, `post-` hooks do the
 | `post-remove` | codebase folder | After the project is removed. | Only a warning. |
 
 - Only `xr project create` and `xr project remove` run hooks.
-- For one kind of project only, put the same keys under `profiles.<name>:` instead of `project:`. `xr project create --profile <name>` uses it, and `xr project remove` uses the profile saved in the project record. Profile `vars` merge over `project.vars`; a profile hook list replaces the `project` list.
+- For one kind of project only, put the same keys under `profiles.<name>:` instead of `project:`. `xr project create --profile <name>` uses it, and `xr project remove` uses the profile saved in the project record. Profile `vars` merge over `project.vars`; a profile hook list replaces the `project` list, and `profiles.<name>.delete-branch` replaces `project.delete-branch`.
 - Each list item is its own `sh -c`, in list order. The first line that fails stops the hook.
 - stdin is closed, so a line cannot ask questions.
 - Each line can run for 10 minutes, then it fails.

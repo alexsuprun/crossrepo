@@ -1,11 +1,12 @@
 import { join } from "node:path";
-import type { Ctx, Tx } from "../domain/ctx.ts";
+import type { Ctx, DeleteBranchMode, Tx } from "../domain/ctx.ts";
 import { renderProjectRecord } from "../domain/project-record.ts";
 import type { RepoItem } from "../domain/report.ts";
 import { XrError } from "../errors/index.ts";
 import { projectAgentsText, writeAgentsText } from "./agents-md.ts";
 import {
   type BranchResult,
+  checkBranchesMerged,
   checkUncommitted,
   deleteBranchFinal,
   isInside,
@@ -18,8 +19,8 @@ import { type ProjectEntry, reloadProject } from "./projects.ts";
 export interface RepoRemoveOptions {
   /** Skip the uncommitted check only (D36). */
   force: boolean;
-  /** Delete each branch with `git branch -d` after its worktree. */
-  deleteBranch: boolean;
+  /** `project.delete-branch`, with the saved profile applied. */
+  deleteBranch: DeleteBranchMode;
 }
 
 /** What `xr project repo remove` did. */
@@ -59,10 +60,11 @@ export async function repoRemoveNames(
 /**
  * The check phase and the delete phase of `xr project repo remove`, run inside
  * a transaction that holds the lock. The checks change nothing: each repo is in
- * the project, at least one repo stays, and no worktree has uncommitted
- * changes (unless `force`). Then the `tx.finals` steps remove the worktrees,
- * the branches with `deleteBranch`, and only then write the record and
- * `AGENTS.md`. Runs no hook (AD-11).
+ * the project, at least one repo stays, no worktree has uncommitted changes
+ * (unless `force`), and each branch is merged when `deleteBranch` is `merged`.
+ * Then the `tx.finals` steps remove the worktrees, the branches unless
+ * `deleteBranch` is `none`, and only then write the record and `AGENTS.md`.
+ * Runs no hook (AD-11).
  */
 export async function removeProjectRepos(
   ctx: Pick<Ctx, "fs" | "git" | "out" | "config" | "cwd" | "chdir">,
@@ -105,10 +107,21 @@ export async function removeProjectRepos(
         .map((repo) => ({ repo, path: worktree(repo) })),
       {
         lead: `Removing ${repos.join(", ")}`,
-        hint: `Commit or stash the changes, or run \`xr project repo remove ${repos.join(" ")} --project ${project.name}${deleteBranch ? " --delete-branch" : ""} --force\` to delete them.`,
+        hint: `Commit or stash the changes, or run \`xr project repo remove ${repos.join(" ")} --project ${project.name} --force\` to delete them.`,
       },
     );
   }
+  const checked =
+    deleteBranch === "merged"
+      ? await checkBranchesMerged(
+          ctx,
+          tx.signal,
+          codebase,
+          repos,
+          branch,
+          project.profile,
+        )
+      : undefined;
 
   const movedOut = repos.some((repo) => isInside(fs, worktree(repo), ctx.cwd));
   // Windows cannot delete the current folder of a process.
@@ -122,11 +135,19 @@ export async function removeProjectRepos(
     ...repos.map((repo) =>
       removeWorktreeFinal(ctx, codebase, projectDir, repo, missing.has(repo)),
     ),
-    ...(deleteBranch
-      ? repos.map((repo) =>
-          deleteBranchFinal(ctx, codebase, repo, branch, branchResults),
-        )
-      : []),
+    ...(deleteBranch === "none"
+      ? []
+      : repos.map((repo) =>
+          deleteBranchFinal(
+            ctx,
+            codebase,
+            repo,
+            branch,
+            deleteBranch,
+            branchResults,
+            checked,
+          ),
+        )),
     {
       label: "Write project record",
       run: () =>

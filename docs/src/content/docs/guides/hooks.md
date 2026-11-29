@@ -14,7 +14,7 @@ crossrepo has 4 hooks. All are lists under `project:` in the config, at any [con
 | `project.pre-create` | In [xr project create](../../commands/project-create/), after its checks and before it makes the project folder. | The codebase folder | The create stops, and nothing is made. |
 | `project.post-create` | At the end of [xr project create](../../commands/project-create/), after the worktrees, the project record and `AGENTS.md` are written. | The project folder | The create is undone. See [When a hook fails](#when-a-hook-fails). |
 | `project.pre-remove` | In [xr project remove](../../commands/project-remove/), after its checks and before anything is deleted. | The project folder | The remove stops, and the project stays as it is. |
-| `project.post-remove` | At the end of [xr project remove](../../commands/project-remove/), after the worktrees, the branches (with `--delete-branch`) and the project folder are removed. | The codebase folder | A warning. The remove still succeeds, with exit code 0. |
+| `project.post-remove` | At the end of [xr project remove](../../commands/project-remove/), after the worktrees, the branches (when [`project.delete-branch`](../../commands/project-remove/#delete-the-branches) is `merged` or `all`) and the project folder are removed. | The codebase folder | A warning. The remove still succeeds, with exit code 0. |
 
 ```yaml
 project:
@@ -90,7 +90,7 @@ project:
 
 ## Profiles
 
-A profile is a named set of hooks and vars for one kind of project. Put it under `profiles.<name>:` in the config, at any config level. A profile can have only the keys of `project`: `pre-create`, `post-create`, `pre-remove`, `post-remove` and `vars`. Any other key gives the warning `unknown-config-key`. A profile with no keys, such as `spike:` with nothing under it, is still a profile.
+A profile is a named set of hooks and vars for one kind of project. Put it under `profiles.<name>:` in the config, at any config level. A profile can have only the keys of `project`: `pre-create`, `post-create`, `pre-remove`, `post-remove`, `vars` and `delete-branch`. Any other key gives the warning `unknown-config-key`. A profile with no keys, such as `spike:` with nothing under it, is still a profile.
 
 ```yaml
 project:
