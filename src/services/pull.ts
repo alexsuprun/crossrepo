@@ -67,7 +67,11 @@ export function pullPresent(
     }
     try {
       const { newCommits } = await git.pull(dir, { signal });
-      return { repo: name, status: "ok", message: pullMessage(newCommits) };
+      return {
+        repo: name,
+        status: "ok",
+        message: newCommits ? commitCount(newCommits) : "up to date",
+      };
     } catch (error) {
       if (signal.aborted) {
         return { repo: name, status: "skipped", message: "interrupted" };
@@ -84,9 +88,8 @@ export function pullPresent(
   };
 }
 
-/** The message of a pulled repo: `up to date`, `1 new commit` or `N new commits`. */
-function pullMessage(newCommits: number): string {
-  if (newCommits === 0) return "up to date";
+/** `1 new commit` or `N new commits`. */
+export function commitCount(newCommits: number): string {
   return `${newCommits} new commit${newCommits === 1 ? "" : "s"}`;
 }
 

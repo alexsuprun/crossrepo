@@ -14,8 +14,9 @@ Options:
   --codebase-path <path>  path to the codebase
   --json                  print the result as one JSON object
   --no-interactive        never ask questions
-  --verbose               print the stack trace of an internal error, and git's
-                          full output of `xr codebase pull`
+  --verbose               print the stack trace of an internal error, git's full
+                          output of `xr codebase pull`, and git's fetch output
+                          of `xr project create` and `xr project sync`
   -h, --help              print this help
 
 Commands:

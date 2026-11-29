@@ -820,6 +820,67 @@ describe.skipIf(process.platform === "win32")(
       expect(streamed).toContain("From /o/api");
     });
 
+    test("fetch runs `git -C <dir> fetch origin`, with --progress only when verbose and asked", async () => {
+      const fake = fakeGit("2.40.0");
+      const options = { interactive: false, env: fake.env, stderr: () => {} };
+      for (const [name, extra] of [
+        ["api", {}],
+        ["web", { progress: true }],
+        ["docs", { progress: true, verbose: true }],
+      ] as const) {
+        await createGit({ ...options, ...extra }).fetch(join(root, name));
+      }
+      const calls = readFileSync(fake.log, "utf8").trim().split("\n");
+      expect(calls).toEqual([
+        "version",
+        `-C ${join(root, "api")} fetch origin`,
+        "version",
+        `-C ${join(root, "web")} fetch origin`,
+        "version",
+        `-C ${join(root, "docs")} fetch --progress origin`,
+      ]);
+    });
+
+    test("a failed fetch's GitError keeps git's message without progress lines; quiet shows nothing", async () => {
+      const bin = join(iso.root, "noisy-fetch-bin");
+      const script = writeFile(
+        join(bin, "git"),
+        [
+          "#!/bin/sh",
+          'if [ "$1" = version ]; then echo "git version 2.40.0"; exit 0; fi',
+          "printf 'remote: Counting objects:  50%% (1/2)\\rremote: Counting objects: 100%% (2/2), done.\\n' >&2",
+          "echo 'From /o/api' >&2",
+          "echo '   ab0d9f1..6b49583  main       -> origin/main' >&2",
+          "echo \"fatal: unable to access 'https://o/api.git/'\" >&2",
+          "exit 128",
+          "",
+        ].join("\n"),
+      );
+      chmodSync(script, 0o755);
+      let streamed = "";
+      const fetch = (verbose: boolean) =>
+        createGit({
+          interactive: false,
+          env: { ...env(), PATH: [bin, process.env.PATH].join(delimiter) },
+          stderr: (text) => {
+            streamed += text;
+          },
+          verbose,
+        })
+          .fetch(join(root, "api"))
+          .catch((thrown: unknown) => thrown);
+      const failed = {
+        exitCode: 128,
+        stderr: "fatal: unable to access 'https://o/api.git/'",
+      };
+      const quiet = await fetch(false);
+      expect(quiet).toBeInstanceOf(GitError);
+      expect(quiet).toMatchObject(failed);
+      expect(streamed).toBe("");
+      expect(await fetch(true)).toMatchObject(failed);
+      expect(streamed).toContain("From /o/api");
+    });
+
     test("an aborted signal stops a quiet git pull: GitError with exitCode null", async () => {
       const bin = join(iso.root, "slow-bin");
       const script = writeFile(

@@ -10,7 +10,7 @@ xr project sync
 xr project sync <project>
 ```
 
-It works in a codebase folder or in a project folder, or with `--codebase-path <path>`. In any other folder it fails with `not-a-codebase`. It has no options of its own, only the [global flags](../../output/#global-flags).
+It works in a codebase folder or in a project folder, or with `--codebase-path <path>`. In any other folder it fails with `not-a-codebase`. It has no options of its own, only the [global flags](../../output/#global-flags). By default it prints one short line per repo and hides git's own output; `--verbose` shows git's fetch output.
 
 ## The project
 
@@ -59,8 +59,8 @@ There is no undo across repos. A failed or conflicted repo does not stop the oth
 | Status | Message | Meaning |
 | --- | --- | --- |
 | `ok` | `up to date` | `origin/<default branch>` had nothing new. |
-| `ok` | `fast-forwarded to origin/<b>` | The project branch had no own commits, so git moved it forward. |
-| `ok` | `merged origin/<b>` | Both sides had commits, so git made a merge commit. |
+| `ok` | `fast-forwarded to origin/<b>, N new commits` | The project branch had no own commits, so git moved it forward. `N` is the number of commits from `origin/<b>` that were not on the project branch; one is `1 new commit`. |
+| `ok` | `merged origin/<b>, N new commits` | Both sides had commits, so git made a merge commit. `N` counts the same way. |
 | `conflict` | ``merge conflict in N files: `a`, `b` `` | The same lines changed on both sides. At most 5 file names show, then `and N more`. |
 | `conflict` | ``merged origin/<b>, but your changes conflict with it: they stay in `git stash list` `` | The merge passed, but your uncommitted changes did not go back on top. |
 | `failed` | The check or git message. | See the checks above. Any other git error, for example no user identity for the merge commit, is `failed` with the git message. |
@@ -78,10 +78,10 @@ Then run `xr project sync` again. A worktree with a merge in progress, or with u
 
 ## Output
 
-After each repo, stderr gets one line with its status:
+By default git's own output, such as `From <url>` and `main -> origin/main`, is not shown. After each repo, stderr gets one line with its status:
 
 ```text
-✓ api: fast-forwarded to origin/main
+✓ api: fast-forwarded to origin/main, 3 new commits
 ! web: merge conflict in 1 file: `src/app.ts`
   Fix the files, then run `git -C "/work/shop/.projects/feat--login/web" merge --continue`, or run `git -C "/work/shop/.projects/feat--login/web" merge --abort`.
 ✗ docs: worktree folder missing
@@ -94,6 +94,8 @@ After each repo, stderr gets one line with its status:
 | `!` | `conflict` |
 | `✗` | `failed` |
 | `–` | `skipped` |
+
+With `--verbose`, git's fetch output goes to stderr as it comes, before the line of each repo. With `--json`, git's output is never shown, also with `--verbose`.
 
 On success stdout gets the project path, the branch, and the same repo lines. When stdout and stderr are both the terminal, the repo lines are not printed twice. On a failure stdout stays empty, and stderr gets the error after the lines.
 
@@ -108,7 +110,7 @@ With `--json`, stdout is one JSON object with `project` (the absolute project fo
   "project": "/work/shop/.projects/feat--login",
   "branch": "feat/login",
   "repos": [
-    { "repo": "api", "status": "ok", "message": "fast-forwarded to origin/main" },
+    { "repo": "api", "status": "ok", "message": "fast-forwarded to origin/main, 3 new commits" },
     { "repo": "web", "status": "ok", "message": "up to date" }
   ]
 }
@@ -123,7 +125,7 @@ Any `failed` or `conflict` repo fails the run with `repos-failed` (exit code 1),
   "project": "/work/shop/.projects/feat--login",
   "branch": "feat/login",
   "repos": [
-    { "repo": "api", "status": "ok", "message": "merged origin/main" },
+    { "repo": "api", "status": "ok", "message": "merged origin/main, 1 new commit" },
     {
       "repo": "web",
       "status": "conflict",
