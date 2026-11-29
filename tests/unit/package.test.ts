@@ -197,6 +197,7 @@ describe(".github/workflows/ci.yml", () => {
   }
   interface Job {
     name?: string;
+    if?: string;
     "runs-on"?: string;
     "timeout-minutes"?: number;
     strategy?: { "fail-fast"?: boolean; matrix?: Record<string, unknown> };
@@ -221,6 +222,30 @@ describe(".github/workflows/ci.yml", () => {
           failFast: false,
         });
       }
+    }
+  });
+
+  // A draft cannot merge; ready_for_review starts the real run on the same commit.
+  test("on.pull_request runs on opened, synchronize, reopened and ready_for_review", () => {
+    expect(workflow.on?.pull_request?.types).toEqual([
+      "opened",
+      "synchronize",
+      "reopened",
+      "ready_for_review",
+    ]);
+  });
+
+  test("on.push still runs on master only", () => {
+    expect(workflow.on?.push?.branches).toEqual(["master"]);
+  });
+
+  test("every job skips on a draft pull request", () => {
+    expect(Object.keys(jobs).length).toBeGreaterThan(0);
+    for (const [name, job] of Object.entries(jobs)) {
+      expect({ name, if: job.if }).toEqual({
+        name,
+        if: "github.event_name != 'pull_request' || !github.event.pull_request.draft",
+      });
     }
   });
 

@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [master]
 
@@ -18,9 +19,11 @@ defaults:
 
 # Job names are required status checks in the master ruleset. Renaming a job
 # or a matrix value means updating the ruleset in the same change.
+# Each job skips on a draft PR; ready_for_review starts the real run on the same commit.
 jobs:
   checks:
     name: checks (${{ matrix.os }})
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -55,6 +58,7 @@ jobs:
 
   docs-build:
     name: docs build
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -75,6 +79,7 @@ jobs:
 
   smoke:
     name: smoke (${{ matrix.os }}, ${{ matrix.node }})
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -99,6 +104,7 @@ jobs:
   # NFR12: the packed tarball, installed with npm i -g, does the round trip.
   e2e:
     name: e2e (${{ matrix.os }})
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -129,6 +135,7 @@ jobs:
   # The git floor, MIN_VERSION in src/adapters/git/index.ts.
   git-floor:
     name: git-floor
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -165,6 +172,7 @@ jobs:
 
   bun-only:
     name: bun-only (${{ matrix.os }}, ${{ matrix.bun }})
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
