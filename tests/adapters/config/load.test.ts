@@ -357,6 +357,38 @@ describe("profiles", () => {
   });
 });
 
+describe("project.delete-branch", () => {
+  test("merges by level: a higher level wins, with its file as source", () => {
+    writeFile(userFile, "project:\n  delete-branch: all\n");
+    writeFile(codebaseFile, "project:\n  delete-branch: merged\n");
+    const config = load();
+    expect(config.values.project?.["delete-branch"]).toBe("merged");
+    expect(entry(config, "project.delete-branch")).toEqual({
+      key: "project.delete-branch",
+      value: "merged",
+      source: { kind: "file", path: codebaseFile },
+    });
+    expect(config.unknownKeys).toEqual([]);
+  });
+
+  test("a profile can set it", () => {
+    writeFile(codebaseFile, "profiles:\n  spike:\n    delete-branch: all\n");
+    const config = load();
+    expect(config.values.profiles).toEqual({
+      spike: { "delete-branch": "all" },
+    });
+    expect(config.unknownKeys).toEqual([]);
+  });
+
+  test("a value that is not none, merged or all is invalid, naming the file and the key", () => {
+    writeFile(localFile, "project:\n  delete-branch: yes\n");
+    const error = loadError();
+    expect(error.kind).toBe("invalid");
+    expect(error.message).toContain(localFile);
+    expect(error.message).toContain("project.delete-branch");
+  });
+});
+
 describe("config errors", () => {
   test("both .yaml and .yml at one level is a conflict naming both files", () => {
     writeFile(codebaseFile, "name: a\n");

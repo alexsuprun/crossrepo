@@ -262,11 +262,12 @@ describe("createGit mergeAutostash", () => {
 });
 
 describe("createGit write methods (NFR9)", () => {
-  test("has no commit, add, stash or rebase method: mergeAutostash is the only one that commits", () => {
+  test("has no commit, add, stash or rebase method: mergeAutostash is the only one that commits to a branch", () => {
     const names = Object.keys(adapter());
     expect(names).toContain("mergeAutostash");
+    // `commitTree` writes a commit that no ref points to, for the merged check; it moves no branch.
     expect(
       names.filter((name) => /^(commit|add|stash|rebase)/i.test(name)),
-    ).toEqual([]);
+    ).toEqual(["commitTree"]);
   });
 });

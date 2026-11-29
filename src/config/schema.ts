@@ -20,6 +20,7 @@ const projectShape = {
   "pre-remove": list,
   "post-remove": list,
   vars: z.record(z.string(), varValue).nullish(),
+  "delete-branch": z.enum(["none", "merged", "all"]).nullish(),
 };
 const rootShape = { name: text, "projects-dir": z.string().min(1).nullish() };
 
@@ -84,4 +85,6 @@ export interface ProjectValues {
   "pre-remove"?: string[];
   "post-remove"?: string[];
   vars?: Record<string, string>;
+  /** What `xr project remove` and `xr project repo remove` do with the project branches. */
+  "delete-branch"?: "none" | "merged" | "all";
 }

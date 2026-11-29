@@ -88,6 +88,49 @@ export interface Git {
     branch: string,
     options: GitCallOptions & { force: boolean },
   ): Promise<void>;
+  /** The object name of `ref` (`git rev-parse --verify`), or `undefined` when it is missing. */
+  revision(
+    dir: string,
+    ref: string,
+    options?: GitCallOptions,
+  ): Promise<string | undefined>;
+  /** `git merge-base --is-ancestor <commit> <of>`. A missing ref is a `GitError`. */
+  isAncestor(
+    dir: string,
+    commit: string,
+    of: string,
+    options?: GitCallOptions,
+  ): Promise<boolean>;
+  /** `git merge-base <a> <b>`, or `undefined` when they have no common history. */
+  mergeBase(
+    dir: string,
+    a: string,
+    b: string,
+    options?: GitCallOptions,
+  ): Promise<string | undefined>;
+  /**
+   * `git commit-tree <tree> -p <parent>` with a fixed identity and no signing:
+   * a commit that no ref points to, so git gc removes it later. Gives its hash.
+   */
+  commitTree(
+    dir: string,
+    tree: string,
+    parent: string,
+    options?: GitCallOptions,
+  ): Promise<string>;
+  /** `git cherry <upstream> <head>` marks a commit with `-`: its change is already on `upstream`. */
+  cherry(
+    dir: string,
+    upstream: string,
+    head: string,
+    options?: GitCallOptions,
+  ): Promise<boolean>;
+  /** `git rev-list refs/heads/<branch> --not --remotes`: the commits of `branch` on no remote. */
+  unpushedCommits(
+    dir: string,
+    branch: string,
+    options?: GitCallOptions,
+  ): Promise<string[]>;
   /** The branch checked out in the worktree at `dir`, or `undefined` for a detached HEAD. */
   currentBranch(
     dir: string,
@@ -533,6 +576,50 @@ export function createGit({
         ["-C", dir, "branch", force ? "-D" : "-d", "--", branch],
         signal,
       );
+    },
+    async revision(dir, ref, options) {
+      return revision(dir, ref, options?.signal);
+    },
+    async isAncestor(dir, commit, of, options) {
+      await checkVersion();
+      const args = ["-C", dir, "merge-base", "--is-ancestor", commit, of];
+      const { exitCode, stderr } = await exec(args, options?.signal);
+      if (exitCode === 0) return true;
+      if (exitCode === 1) return false;
+      throw new GitError({ args, exitCode, stderr });
+    },
+    async mergeBase(dir, a, b, options) {
+      // Exit 1: no common history.
+      return read(["-C", dir, "merge-base", a, b], options?.signal);
+    },
+    async commitTree(dir, tree, parent, options) {
+      // A fixed identity, so a repo with no `user.name` works too.
+      const text = await output(
+        [
+          ...["-C", dir, "-c", "user.name=xr", "-c", "user.email=xr@localhost"],
+          ...["commit-tree", "--no-gpg-sign", tree],
+          ...["-p", parent, "-m", "xr merged check"],
+        ],
+        options?.signal,
+      );
+      return text.trim();
+    },
+    async cherry(dir, upstream, head, options) {
+      const text = await output(
+        ["-C", dir, "cherry", upstream, head],
+        options?.signal,
+      );
+      return lines(text).some((line) => line.startsWith("-"));
+    },
+    async unpushedCommits(dir, branch, options) {
+      const text = await output(
+        [
+          ...["-C", dir, "rev-list", `refs/heads/${branch}`],
+          ...["--not", "--remotes", "--"],
+        ],
+        options?.signal,
+      );
+      return lines(text);
     },
     async currentBranch(dir, options) {
       // Exit 1 with --quiet: HEAD is detached. No `--short`: it gives

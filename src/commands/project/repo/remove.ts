@@ -6,15 +6,16 @@ import {
   repoRemoveNames,
 } from "../../../services/project-repo-remove.ts";
 import { targetProject } from "../../../services/projects.ts";
+import { withSavedProfile } from "../../../services/saved-profile.ts";
 
-/** `xr project repo remove [<repo>...] [--project <project>] [--force] [--delete-branch]`: removes worktrees from a live project (D61). */
+/** `xr project repo remove [<repo>...] [--project <project>] [--force]`: removes worktrees from a live project, and their branches per `project.delete-branch` (D61). */
 export const projectRepoRemove: CommandUnit = {
   accepts: ["codebase", "project"],
-  async run(ctx, args, options = {}) {
-    const codebase = codebaseDir(ctx.discovery);
+  async run(base, args, options = {}) {
+    const codebase = codebaseDir(base.discovery);
     // Both pickers run before the transaction, so no lock is held while the user picks.
     const project = await targetProject(
-      ctx,
+      base,
       codebase,
       options.project as string | undefined,
       {
@@ -23,13 +24,21 @@ export const projectRepoRemove: CommandUnit = {
         hint: "xr project repo remove <repo>... --project <project>",
       },
     );
-    const names = await repoRemoveNames(ctx, project, args);
+    const names = await repoRemoveNames(base, project, args);
+    const ctx = {
+      ...base,
+      config: withSavedProfile(
+        base,
+        project.profile,
+        "The remove uses `project.delete-branch`.",
+      ),
+    };
     const { projectDir, branch, repos, movedOut } = await transaction(
       ctx,
       (tx) =>
         removeProjectRepos(ctx, tx, codebase, project, names, {
           force: options.force === true,
-          deleteBranch: options.deleteBranch === true,
+          deleteBranch: ctx.config.deleteBranch,
         }),
       { lock: "start" },
     );

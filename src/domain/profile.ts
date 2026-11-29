@@ -9,7 +9,8 @@ export function hasProfile(config: ConfigView, name: string): boolean {
 /**
  * The config with profile `name` on top of `project`: profile vars merge key by
  * key over `project.vars`, and a hook list the profile sets replaces the whole
- * `project` list. `name` must be a profile of `config`.
+ * `project` list, and so does a `deleteBranch` the profile sets. `name` must be
+ * a profile of `config`.
  */
 export function withProfile(config: ConfigView, name: string): ConfigView {
   const profile = config.profiles[name];
@@ -20,6 +21,7 @@ export function withProfile(config: ConfigView, name: string): ConfigView {
     preRemove: profile.preRemove ?? config.preRemove,
     postRemove: profile.postRemove ?? config.postRemove,
     vars: { ...config.vars, ...profile.vars },
+    deleteBranch: profile.deleteBranch ?? config.deleteBranch,
   };
 }
 

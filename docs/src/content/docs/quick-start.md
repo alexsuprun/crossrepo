@@ -143,7 +143,7 @@ feat/login
 ✓ web: worktree removed, branch kept
 ```
 
-The worktrees and the project folder are gone. The branch `feat/login` stays in each repo. To delete merged branches too, add `--delete-branch`. When a worktree has uncommitted changes, the remove stops and changes nothing, unless you add `--force`. See [xr project remove](../commands/project-remove/).
+The worktrees and the project folder are gone. The branch `feat/login` stays in each repo. To delete merged branches too, set `delete-branch: merged` under `project:` in the config. When a worktree has uncommitted changes, the remove stops and changes nothing, unless you add `--force`. See [xr project remove](../commands/project-remove/).
 
 ## Next
 

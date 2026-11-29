@@ -23,6 +23,13 @@ beforeEach(async () => {
   if (result.code !== 0) throw new Error(result.stderr);
 });
 
+/** Sets `project.delete-branch` in the local config. */
+const deleteBranch = (mode: string) =>
+  writeFile(
+    join(env.codebase, ".crossrepo", "config.local.yaml"),
+    `project:\n  delete-branch: ${mode}\n`,
+  );
+
 const kept = (repo: string) => ({
   repo,
   status: "ok",
@@ -97,9 +104,8 @@ describe("xr project repo remove: success", () => {
   });
 
   test("text mode: the steps in delete order, then the Report", async () => {
-    const result = await t.run([...REMOVE, "web", "--delete-branch"], {
-      cwd: env.login,
-    });
+    deleteBranch("merged");
+    const result = await t.run([...REMOVE, "web"], { cwd: env.login });
     expect(result.code).toBe(0);
     const order = [
       "✓ Remove worktree web",
@@ -181,11 +187,19 @@ describe("xr project repo remove: success", () => {
   });
 });
 
-describe("xr project repo remove --delete-branch", () => {
-  test("a merged branch is deleted", async () => {
-    const result = await t.json([...REMOVE, "web", "--delete-branch"], {
-      cwd: env.login,
-    });
+describe("xr project repo remove with project.delete-branch", () => {
+  /** Commits a new file in the worktree of `repo`. */
+  const commitIn = (repo: string) => {
+    const dir = join(env.login, repo);
+    writeFile(join(dir, "x.txt"), "x\n");
+    git(dir, "add", "x.txt");
+    git(dir, "commit", "--quiet", "-m", "x");
+  };
+
+  test("merged, a merged branch: deleted", async () => {
+    deleteBranch("merged");
+    const result = await t.json([...REMOVE, "web"], { cwd: env.login });
+    expect(result.code).toBe(0);
     expect(result.data.repos).toEqual([
       {
         repo: "web",
@@ -197,34 +211,81 @@ describe("xr project repo remove --delete-branch", () => {
     expect(t.branches("web")).toEqual(["main"]);
   });
 
-  test("an unmerged branch: kept, branch-not-merged warning with a branch -D hint, exit 0", async () => {
-    git(
-      join(env.login, "web"),
-      "commit",
-      "--quiet",
-      "--allow-empty",
-      "-m",
-      "x",
+  test("merged, an unmerged branch: branches-not-merged, nothing changed", async () => {
+    deleteBranch("merged");
+    commitIn("web");
+    const before = t.state();
+    const result = await t.json([...REMOVE, "web"], { cwd: env.login });
+    expect(result.code).toBe(1);
+    expect(result.data.error.code).toBe("branches-not-merged");
+    expect(result.data.error.details).toEqual({
+      branches: [{ repo: "web", branch: "feat/login" }],
+    });
+    expect(t.state()).toEqual(before);
+    expect(t.branches("web")).toEqual(["feat/login", "main"]);
+  });
+
+  test("merged, an unmerged branch of a repo that stays does not count", async () => {
+    deleteBranch("merged");
+    commitIn("api");
+    const result = await t.json([...REMOVE, "web"], { cwd: env.login });
+    expect(result.code).toBe(0);
+    expect(t.branches("api")).toContain("feat/login");
+  });
+
+  test("all, an unpushed branch: deleted, a branch-not-pushed warning, exit 0", async () => {
+    deleteBranch("all");
+    commitIn("web");
+    const result = await t.json([...REMOVE, "web"], { cwd: env.login });
+    expect(result.code).toBe(0);
+    expect(result.data.warnings.map((w: { code: string }) => w.code)).toEqual([
+      "branch-not-pushed",
+    ]);
+    expect(t.branches("web")).toEqual(["main"]);
+    expect(t.recordRepos()).toEqual(["api", "docs"]);
+  });
+
+  test("the saved profile wins over project.delete-branch", async () => {
+    writeFile(
+      env.configFile,
+      `${t.configText()}project:\n  delete-branch: merged\nprofiles:\n  spike:\n    delete-branch: all\n`,
     );
+    writeFile(
+      join(env.login, ".crossrepo", "project.yaml"),
+      `${t.record()}profile: spike\n`,
+    );
+    commitIn("web");
+    const result = await t.json([...REMOVE, "web"], { cwd: env.login });
+    expect(result.code).toBe(0);
+    expect(t.branches("web")).toEqual(["main"]);
+  });
+
+  test("a profile the config no longer has: a profile-not-found warning, project.delete-branch applies", async () => {
+    deleteBranch("all");
+    writeFile(
+      join(env.login, ".crossrepo", "project.yaml"),
+      `${t.record()}profile: gone\n`,
+    );
+    const result = await t.json([...REMOVE, "web"], { cwd: env.login });
+    expect(result.code).toBe(0);
+    expect(result.data.warnings).toEqual([
+      {
+        code: "profile-not-found",
+        message: "The config has no profile named `gone`. It has no profiles.",
+        hint: "The remove uses `project.delete-branch`.",
+      },
+    ]);
+    expect(t.branches("web")).toEqual(["main"]);
+  });
+
+  test("the old --delete-branch flag: a usage error, exit 2", async () => {
+    const before = t.state();
     const result = await t.json([...REMOVE, "web", "--delete-branch"], {
       cwd: env.login,
     });
-    expect(result.code).toBe(0);
-    const hint = `git -C "${join(env.codebase, "web")}" branch -D feat/login`;
-    expect(result.data.repos).toEqual([
-      {
-        repo: "web",
-        status: "ok",
-        message: "worktree removed, branch kept: not merged",
-        hint,
-        branchDeleted: false,
-      },
-    ]);
-    expect(result.data.warnings.map((w: { code: string }) => w.code)).toEqual([
-      "branch-not-merged",
-    ]);
-    expect(t.branches("web")).toEqual(["feat/login", "main"]);
-    expect(t.recordRepos()).toEqual(["api", "docs"]);
+    expect(result.code).toBe(2);
+    expect(result.data.error.code).toBe("usage");
+    expect(t.state()).toEqual(before);
   });
 });
 
@@ -277,13 +338,12 @@ describe("xr project repo remove: refused, nothing changes", () => {
     expect(t.state()).toEqual(before);
   });
 
-  test("uncommitted changes with --delete-branch: the hint keeps it", async () => {
+  test("uncommitted changes with project.delete-branch: the hint names only --force", async () => {
+    deleteBranch("merged");
     writeFile(join(env.login, "web", "a.txt"), "1\n");
-    const result = await t.json([...REMOVE, "web", "--delete-branch"], {
-      cwd: env.login,
-    });
+    const result = await t.json([...REMOVE, "web"], { cwd: env.login });
     expect(result.data.error.hint).toBe(
-      "Commit or stash the changes, or run `xr project repo remove web --project feat--login --delete-branch --force` to delete them.",
+      "Commit or stash the changes, or run `xr project repo remove web --project feat--login --force` to delete them.",
     );
   });
 
