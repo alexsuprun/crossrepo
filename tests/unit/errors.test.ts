@@ -61,6 +61,9 @@ describe("ERROR_CODES", () => {
       "reserved-var-name",
       "profile-not-found",
       "branches-not-merged",
+      "upgrade-unsupported-install",
+      "upgrade-failed",
+      "package-manager-not-found",
     ] as const) {
       expect(ERROR_CODES).toContain(code);
       expect(exitCodeFor(new XrError({ code, message: "x" }))).toBe(1);

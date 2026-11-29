@@ -1,5 +1,6 @@
 import type { XrError } from "../errors/index.ts";
 import type { LiveEvent, Report } from "./report.ts";
+import type { PackageManager } from "./upgrade.ts";
 
 export type DiscoveryKind = "none" | "codebase" | "project" | "broken-project";
 
@@ -336,6 +337,30 @@ export interface CtxProcesses {
   cwds(signal?: AbortSignal): Promise<ProcessCwd[] | null>;
 }
 
+/**
+ * The installer adapter: the only code that runs `npm` or `bun`, for `xr upgrade`.
+ * An aborted `signal` stops the child, and the call fails with `upgrade-failed`.
+ */
+export interface CtxInstaller {
+  /** The path of the running `xr` script as started (`process.argv[1]`), or `undefined`. */
+  readonly script: string | undefined;
+  /** The bun install folder: `$BUN_INSTALL`, else `~/.bun`. */
+  readonly bunRoot: string;
+  /** `npm root -g`. Throws `package-manager-not-found` or `upgrade-failed`. */
+  npmRoot(signal?: AbortSignal): Promise<string>;
+  /** The latest published `x.y.z` of crossrepo. Throws `package-manager-not-found` or `upgrade-failed`. */
+  latestVersion(manager: PackageManager, signal?: AbortSignal): Promise<string>;
+  /**
+   * Installs `crossrepo@<version>` globally; live output goes to stderr. Throws as
+   * `latestVersion`, and `internal` for a `version` that is not `x.y.z`, with nothing run.
+   */
+  install(
+    manager: PackageManager,
+    version: string,
+    signal?: AbortSignal,
+  ): Promise<void>;
+}
+
 /** The one plain object `cli` builds for each run (AD-1). Commands do all I/O through it. */
 export interface Ctx {
   out: { emit(event: LiveEvent): void };
@@ -356,6 +381,9 @@ export interface Ctx {
   stepDelayMs?: number;
   hooks: CtxHooks;
   processes: CtxProcesses;
+  installer: CtxInstaller;
+  /** The version of the running `xr`, as `xr --version` prints it. */
+  version: string;
   /** The env `xr` got; hooks inherit it. */
   env: Readonly<Record<string, string | undefined>>;
   /** `process.platform`, or a fixed one in tests. */

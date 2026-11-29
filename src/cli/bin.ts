@@ -18,6 +18,7 @@ main({
     stderr: process.stderr.isTTY === true,
   },
   cwd: process.cwd(),
+  script: process.argv[1],
   home: homedir(),
   interrupts: sigint.interrupts,
   stdout: (text) => process.stdout.write(text),

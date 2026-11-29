@@ -116,6 +116,25 @@ describe("main", () => {
     expect((await run(["--help"])).stdout).toMatch(/^\s+doctor\s/m);
   });
 
+  test("--help lists the upgrade command; upgrade --help shows --check", async () => {
+    expect((await run(["--help"])).stdout).toMatch(/^\s+upgrade\s/m);
+    const help = await run(["upgrade", "--help"]);
+    expect(help.code).toBe(0);
+    expect(help.stdout).toContain("Usage: xr upgrade [options]");
+    expect(help.stdout).toContain("--check");
+  });
+
+  test("upgrade takes no argument and no version: a usage error with exit 2", async () => {
+    for (const argv of [
+      ["upgrade", "0.6.0"],
+      ["upgrade", "--version-x"],
+    ]) {
+      const result = await run(argv);
+      expect(result.code).toBe(2);
+      expect(result.stdout).toBe("");
+    }
+  });
+
   test("config with no subcommand prints its help and exits 0", async () => {
     const result = await run(["config"]);
     expect(result.code).toBe(0);

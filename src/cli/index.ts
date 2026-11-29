@@ -3,6 +3,7 @@ import { Command, CommanderError, InvalidArgumentError } from "commander";
 import { createFs } from "../adapters/fs/index.ts";
 import { createGit } from "../adapters/git/index.ts";
 import { createHooks } from "../adapters/hooks/index.ts";
+import { createInstaller } from "../adapters/installer/index.ts";
 import { createLock } from "../adapters/lock/index.ts";
 import { createProcesses } from "../adapters/processes/index.ts";
 import {
@@ -28,6 +29,7 @@ import { projectRepoAdd } from "../commands/project/repo/add.ts";
 import { projectRepoList } from "../commands/project/repo/list.ts";
 import { projectRepoRemove } from "../commands/project/repo/remove.ts";
 import { projectSync } from "../commands/project/sync.ts";
+import { xrUpgrade } from "../commands/upgrade/upgrade.ts";
 import {
   CODEBASE_PATH_HINT,
   ConfigError,
@@ -69,6 +71,8 @@ export interface MainOptions {
   now?: () => Date;
   /** Changes the process's current folder. Default `process.chdir`; tests pass a fake. */
   chdir?: (dir: string) => void;
+  /** The path of the running script, `process.argv[1]`; `xr upgrade` finds the install from it. */
+  script?: string;
 }
 
 /** A Ctrl-C source, as `ctx.interrupts`. */
@@ -227,6 +231,8 @@ async function runCommand(
   discovery: Discovery,
   flags: GlobalFlags,
   {
+    version,
+    script,
     home,
     env,
     cwd,
@@ -280,6 +286,9 @@ async function runCommand(
     // Hook output goes to stderr in every mode, so stdout keeps only the Report (AD-4).
     hooks: createHooks({ platform, env, write: stderr }),
     processes: createProcesses({ platform }),
+    // npm and bun output goes to stderr, so stdout keeps only the Report (AD-4).
+    installer: createInstaller({ platform, env, home, script, stderr }),
+    version,
     env,
     platform,
     now,
@@ -416,6 +425,16 @@ export function createProgram({ write, help, select }: ProgramHooks): Command {
     .allowExcessArguments(false)
     .helpOption("-h, --help", "print this help")
     .action(() => select(xrDoctor));
+
+  const upgrade: Command = program
+    .command("upgrade")
+    .description(
+      "install the latest crossrepo with the package manager that installed xr",
+    )
+    .option("--check", "only print the current and the latest version")
+    .allowExcessArguments(false)
+    .helpOption("-h, --help", "print this help")
+    .action(() => select(xrUpgrade, [], upgrade.opts()));
 
   const config: Command = program
     .command("config")

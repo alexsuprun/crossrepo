@@ -76,7 +76,13 @@ export interface ProjectRepoEntry extends ProjectRepoItem {
 
 /** What a part of the Report is, never how it looks (AD-3). */
 export type Block =
-  | { type: "value"; key: string; value: Text | boolean | number }
+  /** `jsonOnly` leaves it out of text modes, for data a note already shows. */
+  | {
+      type: "value";
+      key: string;
+      value: Text | boolean | number;
+      jsonOnly?: boolean;
+    }
   | { type: "fields"; key: string; items: FieldItem[] }
   /** Rows of records. Each record has the same keys, which are the JSON field names. */
   | { type: "table"; key: string; items: Record<string, Cell>[] }

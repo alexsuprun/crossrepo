@@ -125,8 +125,16 @@ export interface ProjectRepoEntry extends ProjectRepoItem {
 
 /** What a part of the Report is, never how it looks. The set is closed (AD-3). */
 export type Block =
-  /** A boolean or a number prints as `<key>: <value>` in text modes; JSON keeps its type. */
-  | { type: "value"; key: string; value: Text | boolean | number }
+  /**
+   * A boolean or a number prints as `<key>: <value>` in text modes; JSON keeps its
+   * type. `jsonOnly` leaves it out of text modes, for data a note already shows.
+   */
+  | {
+      type: "value";
+      key: string;
+      value: Text | boolean | number;
+      jsonOnly?: boolean;
+    }
   | { type: "fields"; key: string; items: FieldItem[] }
   /** Rows of records. Each record has the same keys, which are the JSON field names. */
   | { type: "table"; key: string; items: Record<string, Cell>[] }
@@ -550,11 +558,12 @@ function renderBlocks(
   return blocks
     .filter(
       (block) =>
-        (block.type !== "table" &&
+        !(block.type === "value" && block.jsonOnly) &&
+        ((block.type !== "table" &&
           block.type !== "repos" &&
           block.type !== "checks" &&
           block.type !== "projects") ||
-        block.items.length > 0,
+          block.items.length > 0),
     )
     .map((block) => `${renderBlock(block, paint, show)}\n`)
     .join("\n");
