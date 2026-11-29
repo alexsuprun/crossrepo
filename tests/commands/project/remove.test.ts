@@ -1347,3 +1347,78 @@ describe("xr project remove with a reserved var name", () => {
     expect(state()).toEqual(before);
   });
 });
+
+describe("xr project remove with a saved profile", () => {
+  const out = () => join(iso.root, "post.txt");
+  const saveProfile = (name: string) =>
+    appendFileSync(
+      join(login, ".crossrepo", "project.yaml"),
+      `profile: ${name}\n`,
+    );
+
+  test("runs the post-remove of the profile with the profile vars", async () => {
+    writeConfig(
+      [
+        "project:",
+        "  post-remove:",
+        `    - echo normal >> "${out()}"`,
+        "  vars:",
+        "    A: 1",
+        "    B: 1",
+        "profiles:",
+        "  p:",
+        "    post-remove:",
+        `      - echo "z $A $B" >> "${out()}"`,
+        "    vars:",
+        "      B: 2",
+        "",
+      ].join("\n"),
+    );
+    saveProfile("p");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(0);
+    expect(result.data.warnings).toEqual([]);
+    expect(readFileSync(out(), "utf8").trim()).toBe("z 1 2");
+  });
+
+  test("a reserved name in the saved profile: reserved-var-name, nothing removed", async () => {
+    writeConfig("profiles:\n  p:\n    vars:\n      CROSSREPO_X: 1\n");
+    saveProfile("p");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(1);
+    expect(result.data.error.code).toBe("reserved-var-name");
+    expect(existsSync(login)).toBe(true);
+  });
+
+  test("a reserved name in a profile the project does not use: the remove runs", async () => {
+    writeConfig("profiles:\n  q:\n    vars:\n      CROSSREPO_X: 1\n");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(0);
+    expect(existsSync(login)).toBe(false);
+  });
+
+  test("a profile the config no longer has: a profile-not-found warning, the normal hooks run", async () => {
+    writeConfig(
+      [
+        "project:",
+        "  post-remove:",
+        `    - echo normal >> "${out()}"`,
+        "profiles:",
+        "  q: {}",
+        "",
+      ].join("\n"),
+    );
+    saveProfile("p");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(0);
+    expect(result.data.warnings).toEqual([
+      {
+        code: "profile-not-found",
+        message: "The config has no profile named `p`. Profiles: `q`.",
+        hint: "The remove uses the hooks and vars of `project`.",
+      },
+    ]);
+    expect(readFileSync(out(), "utf8").trim()).toBe("normal");
+    expect(existsSync(login)).toBe(false);
+  });
+});

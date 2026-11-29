@@ -43,6 +43,7 @@ To see the merged result and the file that gives each value, run [xr config show
 | `project.pre-remove` | A list of shell commands to run before `xr project remove` deletes anything. See the [hooks guide](../hooks/). |
 | `project.post-remove` | A list of shell commands to run after `xr project remove` has removed the project. See the [hooks guide](../hooks/). |
 | `project.vars` | Your own variables for hooks. See the [hooks guide](../hooks/#your-own-variables). |
+| `profiles.<name>` | A named set of the `project` keys: `pre-create`, `post-create`, `pre-remove`, `post-remove` and `vars`. `xr project create --profile <name>` puts it on top of `project`. See [Profiles](../hooks/#profiles). |
 
 The `repos:` list decides which repos the codebase has. A repo folder that is not in the list is not a repo of the codebase.
 

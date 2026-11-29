@@ -22,6 +22,12 @@ describe("parseProjectRecord", () => {
     });
   });
 
+  test("reads a profile name", () => {
+    expect(
+      parseRecord("branch: x\ncodebase: /c\nrepos: [api]\nprofile: p\n"),
+    ).toEqual({ branch: "x", codebase: "/c", repos: ["api"], profile: "p" });
+  });
+
   test("no branch gives a problem by default", () => {
     expect(parseRecord("codebase: /c\nrepos: [api]\n")).toEqual({
       problem: "it has no `branch`",
@@ -115,6 +121,21 @@ describe("renderProjectRecord", () => {
     };
     const text = renderProjectRecord(record);
     expect(text).toContain('branch: "123"');
+    expect(parseRecord(text)).toEqual(record);
+  });
+
+  test("a profile goes after created and reads back the same", () => {
+    const record = {
+      branch: "x",
+      codebase: "/c",
+      repos: ["api"],
+      created: "2026-10-20T14:03:12Z",
+      profile: "true",
+    };
+    const text = renderProjectRecord(record);
+    expect(text).toBe(
+      'branch: x\ncodebase: /c\nrepos:\n  - api\ncreated: 2026-10-20T14:03:12Z\nprofile: "true"\n',
+    );
     expect(parseRecord(text)).toEqual(record);
   });
 

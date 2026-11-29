@@ -138,7 +138,13 @@ export async function addProjectRepos(
     fs,
     tx,
     projectDir,
-    { branch, codebase, repos: newRepos, created: project.created },
+    {
+      branch,
+      codebase,
+      repos: newRepos,
+      created: project.created,
+      profile: project.profile,
+    },
     `Remove ${list} from \`repos:\` in ${file} by hand.`,
   );
   const agents = join(projectDir, "AGENTS.md");

@@ -37,6 +37,7 @@ export const ERROR_CODES = [
   "last-repo",
   "checks-failed",
   "reserved-var-name",
+  "profile-not-found",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

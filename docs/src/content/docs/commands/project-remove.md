@@ -65,6 +65,10 @@ project:
 
 Each line gets the same variables as `post-create`, with `CROSSREPO_HOOK` set to `pre-remove`. An `xr` command that changes files, started from the hook, fails with `lock-held`, because this command holds the lock.
 
+## Saved profile
+
+When the project record has `profile: <name>`, from [`xr project create --profile`](../project-create/#arguments-and-options), the remove puts `profiles.<name>` on top of `project`, the same way: the profile `vars` merge over `project.vars`, and a hook list that the profile sets replaces the `project` list. It uses the profile as the config has it now. When the config has no such profile any more, stderr gets the warning `profile-not-found`, and the remove goes on with the hooks and vars of `project`. `xr project remove` has no `--profile` option.
+
 ## post-remove
 
 `project.post-remove` in the config is a list of shell lines that clean up after the project is gone. Use it for cleanup that could stop the remove if it ran in `pre-remove`, for example to close the terminal or the cmux workspace that runs `xr`. It runs the same way as `pre-remove`, with one step line `post-remove: <command>` per line, but in the codebase folder, because the project folder is gone.
@@ -160,7 +164,7 @@ With `--json`, stdout is one JSON object. `project` is the absolute path. Each r
 | --- | --- |
 | `missing-argument` | No `<project>` in a codebase folder, and no picker can open, or the codebase has no project. `error.details` is `{ "argument": "project", "choices": [<name>] }`. The exit code is 2. |
 | `not-a-codebase` | The folder is not a codebase or a project folder. |
-| `reserved-var-name` | A `project.vars` name starts with `CROSSREPO_`, in any case. The message names each such name and the config file that sets it. The hint is `xr codebase doctor`. It comes first, before the picker: no lock, no change. |
+| `reserved-var-name` | A `project.vars` name, or a name in the `vars` of the profile saved in the project record, starts with `CROSSREPO_`, in any case. The message names each such name and the config file that sets it. The hint is `xr codebase doctor`. The `project.vars` check comes first, before the picker; the profile check comes after the picker. Both run before the lock: no change. |
 | `project-not-found` | No project of this codebase has that folder name or branch. `error.details.project` is the name. The hint is `xr project list`. It also comes when the project record is gone by the time the lock is taken, for example when another program deleted it while you picked. Nothing changes. |
 | `project-drift` | A folder in the project folder is not a repo of the project. `error.details` is `{ "path", "folders" }`. Also with `--force`. Nothing changes. |
 | `uncommitted-changes` | A worktree has changed, staged or untracked files. `error.details.worktrees` lists each worktree as `{ "repo", "path", "files" }`. The hint names `--force`. Nothing changes. |
@@ -178,6 +182,7 @@ Warning codes, in `warnings`:
 | `branch-not-merged` | `--delete-branch` kept a branch that git says is not merged. The hint has the `git branch -D` command. The exit code stays 0. |
 | `programs-still-running` | Programs, such as a dev server, a shell or an editor, had their current folder in a worktree folder. They still run, but their folder is gone. `lines` has one line for each program: the PID, the command and the folder in the project. `xr` sees only the programs of your own user, and only with `lsof` (not on Windows). `xr` itself and the programs that started it do not count, and neither do programs whose folder is the project folder. Stop or restart them. The exit code stays 0. |
 | `invalid-project-record` | A project record is not valid. That project is skipped. With no `<project>` in a project folder whose own record is not valid, it is an error instead, and nothing changes. |
+| `profile-not-found` | The project record names a profile that the config does not have. The message lists the profiles of the config. The remove uses the hooks and vars of `project`. |
 | `hook-failed` | A `post-remove` line failed, timed out, or was stopped by Ctrl-C. The project is removed. The hint names the failed or stopped line and every line after it. `lines` has the last 20 lines of the output, when the line printed any. When Ctrl-C comes between two lines, the message names the lines that did not run. The exit code stays 0. |
 
 See [Output and errors](../../output/) for the exit codes.

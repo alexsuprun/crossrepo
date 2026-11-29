@@ -168,6 +168,14 @@ describe("main", () => {
     expect(result.stdout).toContain("--delete-branch");
   });
 
+  test("project create --help shows --profile <name>; project remove has no --profile", async () => {
+    const create = await run(["project", "create", "--help"]);
+    expect(create.code).toBe(0);
+    expect(create.stdout).toContain("--profile <name>");
+    const remove = await run(["project", "remove", "--help"]);
+    expect(remove.stdout).not.toContain("--profile");
+  });
+
   test("project help lists remove", async () => {
     const result = await run(["project", "--help"]);
     expect(result.stdout).toContain("remove [options] [project]");
@@ -581,6 +589,7 @@ describe("configView", () => {
       preRemove: [],
       postRemove: [],
       vars: {},
+      profiles: {},
       unknownKeys: [],
     });
   });
@@ -618,5 +627,33 @@ describe("configView", () => {
     expect(view.preRemove).toEqual(["c"]);
     expect(view.postRemove).toEqual(["d", "e"]);
     expect(view.vars).toEqual({ PORT: "5432" });
+  });
+
+  test("gives each profile with camelCase hook lists; an unset list stays unset", () => {
+    const view = configView({
+      ...base,
+      values: {
+        profiles: {
+          p: {
+            "pre-create": ["a"],
+            "post-create": ["b"],
+            "pre-remove": ["c"],
+            "post-remove": ["d"],
+            vars: { X: "1" },
+          },
+          q: { "post-create": ["e"] },
+        },
+      },
+    });
+    expect(view.profiles).toEqual({
+      p: {
+        preCreate: ["a"],
+        postCreate: ["b"],
+        preRemove: ["c"],
+        postRemove: ["d"],
+        vars: { X: "1" },
+      },
+      q: { postCreate: ["e"] },
+    });
   });
 });

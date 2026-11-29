@@ -59,6 +59,7 @@ describe("ERROR_CODES", () => {
       "last-repo",
       "checks-failed",
       "reserved-var-name",
+      "profile-not-found",
     ] as const) {
       expect(ERROR_CODES).toContain(code);
       expect(exitCodeFor(new XrError({ code, message: "x" }))).toBe(1);

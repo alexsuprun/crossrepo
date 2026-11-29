@@ -1,5 +1,5 @@
 import { join, resolve } from "node:path";
-import { Command, CommanderError } from "commander";
+import { Command, CommanderError, InvalidArgumentError } from "commander";
 import { createFs } from "../adapters/fs/index.ts";
 import { createGit } from "../adapters/git/index.ts";
 import { createHooks } from "../adapters/hooks/index.ts";
@@ -313,6 +313,18 @@ export function configView({
     preRemove: values.project?.["pre-remove"] ?? [],
     postRemove: values.project?.["post-remove"] ?? [],
     vars: values.project?.vars ?? {},
+    profiles: Object.fromEntries(
+      Object.entries(values.profiles ?? {}).map(([name, profile]) => [
+        name,
+        {
+          ...(profile["pre-create"] && { preCreate: profile["pre-create"] }),
+          ...(profile["post-create"] && { postCreate: profile["post-create"] }),
+          ...(profile["pre-remove"] && { preRemove: profile["pre-remove"] }),
+          ...(profile["post-remove"] && { postRemove: profile["post-remove"] }),
+          ...(profile.vars && { vars: profile.vars }),
+        },
+      ]),
+    ),
     unknownKeys,
   };
 }
@@ -321,6 +333,14 @@ export function configView({
 function lockPath(discovery: Discovery): string {
   const codebase = "codebase" in discovery ? discovery.codebase : discovery.dir;
   return join(codebase, ".crossrepo", "xr.lock");
+}
+
+/** The `--profile` value; a second `--profile` is a usage error, as one run uses one profile. */
+function oneProfile(value: string, previous: string | undefined): string {
+  if (previous !== undefined) {
+    throw new InvalidArgumentError("Give one profile only.");
+  }
+  return value;
 }
 
 /** `XR_TEST_STEP_DELAY_MS`, for the smoke test of Ctrl-C. Anything but a positive number is no delay. */
@@ -498,6 +518,11 @@ export function createProgram({ write, help, select }: ProgramHooks): Command {
       "the repos of the project; repos with always: true are added too; default: pick them",
     )
     .option("--all", "use every repo of the codebase")
+    .option(
+      "--profile <name>",
+      "put the hooks and vars of profiles.<name> on top of project",
+      oneProfile,
+    )
     .helpOption("-h, --help", "print this help")
     .action(() => select(projectCreate, create.args, create.opts()));
   project

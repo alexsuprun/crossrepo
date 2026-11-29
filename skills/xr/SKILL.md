@@ -49,6 +49,7 @@ These codes need a special action. For any other code, show `message` and `hint`
 | `branch-in-use` | Show `error.details.repo` and `error.details.path`, where the branch is checked out. Let the user choose another branch or free that one. |
 | `project-exists` | A folder is at `error.details.path` already. Show the hint and let the user choose. |
 | `no-default-branch` | Show the hint, with the git command that sets `origin/HEAD`. Run it only with the user's yes. |
+| `profile-not-found` | As an error of `xr project create --profile`, the message lists the profiles. Ask the user which one to use; do not add a profile to the config yourself. As a warning of `xr project remove`, the remove used the `project` hooks; show it. |
 | `missing-argument` | See [Missing arguments](#missing-arguments). |
 
 ## Sync conflicts

@@ -45,41 +45,80 @@ type ProjectCheckId = (typeof PROJECT_CHECK_IDS)[number];
 /** A problem of one check, without the id. */
 type Problem = Omit<CheckItem, "id">;
 
-const VARS_PREFIX = "project.vars.";
+/** A `CROSSREPO_` name in `project.vars` or in the `vars` of profile `profile`. */
+export interface ReservedVar {
+  name: string;
+  /** The config file that sets the value in use. */
+  file: string;
+  /** Absent for `project.vars`. */
+  profile?: string;
+}
 
 /** A `project.vars` name that would clash with the built-in hook vars: `CROSSREPO_` in any case. */
 export function isReservedVarName(name: string): boolean {
   return name.toUpperCase().startsWith("CROSSREPO_");
 }
 
-/** Each reserved `project.vars` name with the config file that sets the value in use. */
+/** Each reserved name of `project.vars`, then of each profile's `vars`, with the config file that sets the value in use. */
 export function reservedVars(
-  config: Pick<ConfigView, "vars" | "entries">,
-): { name: string; file: string }[] {
-  return Object.keys(config.vars)
-    .filter(isReservedVarName)
-    .map((name) => {
-      const source = config.entries.find(
-        (entry) => entry.key === `${VARS_PREFIX}${name}`,
-      )?.source;
-      return {
-        name,
-        file: source?.kind === "file" ? source.path : "the config",
-      };
-    });
+  config: Pick<ConfigView, "vars" | "entries" | "profiles">,
+): ReservedVar[] {
+  const scan = (
+    vars: Record<string, string>,
+    prefix: string,
+    profile?: string,
+  ): ReservedVar[] =>
+    Object.keys(vars)
+      .filter(isReservedVarName)
+      .map((name) => {
+        const source = config.entries.find(
+          (entry) => entry.key === `${prefix}${name}`,
+        )?.source;
+        return {
+          name,
+          file: source?.kind === "file" ? source.path : "the config",
+          ...(profile === undefined ? {} : { profile }),
+        };
+      });
+  return [
+    ...scan(config.vars, "project.vars."),
+    ...Object.entries(config.profiles).flatMap(([profile, { vars = {} }]) =>
+      scan(vars, `profiles.${profile}.vars.`, profile),
+    ),
+  ];
 }
 
-/** Throws `reserved-var-name` when `project.vars` has a reserved name. */
+/** The dotted map that holds a reserved var. */
+function varsKey({ profile }: ReservedVar): string {
+  return profile === undefined ? "project.vars" : `profiles.${profile}.vars`;
+}
+
+/**
+ * Throws `reserved-var-name` when `project.vars`, or the `vars` of the profile
+ * `profile` in use, has a reserved name. Other profiles block nothing; doctor reports them.
+ */
 export function rejectReservedVars(
-  config: Pick<ConfigView, "vars" | "entries">,
+  config: Pick<ConfigView, "vars" | "entries" | "profiles">,
+  profile?: string,
 ): void {
-  const bad = reservedVars(config);
+  const bad = reservedVars(config).filter(
+    (item) => item.profile === undefined || item.profile === profile,
+  );
   if (!bad.length) return;
+  const groups = new Map<string, ReservedVar[]>();
+  for (const item of bad) {
+    groups.set(varsKey(item), [...(groups.get(varsKey(item)) ?? []), item]);
+  }
   throw new XrError({
     code: "reserved-var-name",
-    message: `Reserved var names in \`project.vars\`: ${bad
-      .map(({ name, file }) => `\`${name}\` (${file})`)
-      .join(", ")}.`,
+    message: [...groups]
+      .map(
+        ([key, items]) =>
+          `Reserved var names in \`${key}\`: ${items
+            .map(({ name, file }) => `\`${name}\` (${file})`)
+            .join(", ")}.`,
+      )
+      .join(" "),
     hint: "xr codebase doctor",
   });
 }
@@ -93,11 +132,17 @@ export async function codebaseChecks(
   const agents = agentsProblems(ctx, codebase, repos);
   const results: Record<CodebaseCheckId, Problem[]> = {
     "unknown-config-key": unknownKeyProblems(ctx.config),
-    "reserved-var-name": reservedVars(ctx.config).map(({ name, file }) => ({
-      status: "error",
-      message: name,
-      fix: `rename \`${name}\` in \`${file}\``,
-    })),
+    "reserved-var-name": reservedVars(ctx.config).map((item) => {
+      const name =
+        item.profile === undefined
+          ? item.name
+          : `${varsKey(item)}.${item.name}`;
+      return {
+        status: "error",
+        message: name,
+        fix: `rename \`${name}\` in \`${item.file}\``,
+      };
+    }),
     "repo-not-in-config": await notInConfigProblems(ctx, codebase, repos),
     "repo-folder-missing": folderMissingProblems(ctx, codebase, repos),
     "agents-heading-no-repo": agents.headings,

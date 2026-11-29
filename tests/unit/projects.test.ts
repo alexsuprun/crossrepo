@@ -48,6 +48,7 @@ function ctx(): Pick<Ctx, "fs" | "config" | "out"> {
       preRemove: [],
       postRemove: [],
       vars: {},
+      profiles: {},
     },
   };
 }
