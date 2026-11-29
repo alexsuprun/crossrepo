@@ -147,7 +147,7 @@ export interface CtxGit {
   }>;
   /** Changed, staged and untracked files that are not ignored, in the one worktree at `dir` (D36). Reads only. */
   uncommittedFiles(dir: string, options?: GitCallOptions): Promise<string[]>;
-  /** `git -C <dir> fetch origin`. git's output goes to stderr. */
+  /** `git -C <dir> fetch origin`. git's output shows on stderr only with `verbose`. */
   fetch(dir: string, options?: GitCallOptions): Promise<void>;
   /** Each worktree of the repo, the main one first, with its branch when one is checked out. */
   worktreeList(
@@ -251,7 +251,13 @@ export interface CtxGit {
 /** What `mergeAutostash` did; `stashKept`: the uncommitted changes stay in `git stash list`. */
 export type MergeResult =
   | { result: "up-to-date"; stashKept: boolean }
-  | { result: "merged"; fastForward: boolean; stashKept: boolean }
+  | {
+      result: "merged";
+      fastForward: boolean;
+      /** The commits of the ref that were not on the branch before the merge. */
+      newCommits: number;
+      stashKept: boolean;
+    }
   | { result: "conflict"; files: string[]; stashKept: boolean };
 
 /** Where the branch of a new worktree comes from (D37). */

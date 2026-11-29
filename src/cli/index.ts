@@ -398,7 +398,7 @@ export function createProgram({ write, help, select }: ProgramHooks): Command {
     .option("--no-interactive", "never ask questions")
     .option(
       "--verbose",
-      "print the stack trace of an internal error, and git's full output of `xr codebase pull`",
+      "print the stack trace of an internal error, git's full output of `xr codebase pull`, and git's fetch output of `xr project create` and `xr project sync`",
     )
     .exitOverride()
     .configureOutput({

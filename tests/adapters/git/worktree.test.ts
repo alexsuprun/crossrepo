@@ -35,15 +35,34 @@ function upstreamOf(dir: string, branch: string): string | undefined {
 }
 
 describe("createGit fetch", () => {
-  test("fetches origin and streams git output to stderr", async () => {
+  test("fetches origin and streams nothing by default", async () => {
     pushCommit(origin, { branch: "main" });
     let streamed = "";
-    await adapter((text) => {
-      streamed += text;
+    await createGit({
+      interactive: false,
+      env: { ...process.env },
+      stderr: (text) => {
+        streamed += text;
+      },
+      progress: true,
     }).fetch(repo);
     expect(git(repo, "rev-parse", "origin/main").trim()).toBe(
       git(origin, "rev-parse", "main").trim(),
     );
+    expect(streamed).toBe("");
+  });
+
+  test("verbose: streams git output to stderr", async () => {
+    pushCommit(origin, { branch: "main" });
+    let streamed = "";
+    await createGit({
+      interactive: false,
+      env: { ...process.env },
+      stderr: (text) => {
+        streamed += text;
+      },
+      verbose: true,
+    }).fetch(repo);
     expect(streamed).toMatch(/main +-> origin\/main/);
   });
 

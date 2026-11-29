@@ -45,8 +45,9 @@ export interface Git {
    */
   uncommittedFiles(dir: string, options?: GitCallOptions): Promise<string[]>;
   /**
-   * `git -C <dir> fetch origin`. git's output goes to the `stderr` option as it
-   * comes; a failure is a `GitError` with its end.
+   * `git -C <dir> fetch origin`. With `verbose`, git's output goes to the
+   * `stderr` option as it comes; else nothing shows. A failure is a `GitError`
+   * with the end of git's stderr.
    */
   fetch(dir: string, options?: GitCallOptions): Promise<void>;
   /** `git worktree list --porcelain`: each worktree, the main one first, with its branch when one is checked out. */
@@ -155,7 +156,13 @@ export interface Git {
  */
 export type MergeResult =
   | { result: "up-to-date"; stashKept: boolean }
-  | { result: "merged"; fastForward: boolean; stashKept: boolean }
+  | {
+      result: "merged";
+      fastForward: boolean;
+      /** The commits of the ref that were not on the branch before the merge. */
+      newCommits: number;
+      stashKept: boolean;
+    }
   | { result: "conflict"; files: string[]; stashKept: boolean };
 
 /** One worktree of a repo. */
@@ -466,16 +473,7 @@ export function createGit({
       // No signal from here: a Ctrl-C now must not turn a done pull into a failure.
       const after = await revision(dir, "HEAD");
       if (after === undefined || after === before) return { newCommits: 0 };
-      const range = before === undefined ? after : `${before}..${after}`;
-      const count = await output([
-        "-C",
-        dir,
-        "rev-list",
-        "--count",
-        range,
-        "--",
-      ]);
-      return { newCommits: Number.parseInt(count, 10) };
+      return { newCommits: await countNew(dir, before, after) };
     },
     async lossCheck(dir, options) {
       const signal = options?.signal;
@@ -524,10 +522,12 @@ export function createGit({
         "-C",
         dir,
         "fetch",
-        ...(progress ? ["--progress"] : []),
+        ...(progress && verbose ? ["--progress"] : []),
         "origin",
       ];
-      const { exitCode, stderr: text } = await stream(args, options?.signal);
+      const { exitCode, stderr: text } = await stream(args, options?.signal, {
+        show: verbose,
+      });
       if (exitCode !== 0) {
         throw new GitError({
           args,
@@ -656,9 +656,21 @@ export function createGit({
       const headAfter = await revision(dir, "HEAD");
       if (headAfter === headBefore) return { result: "up-to-date", stashKept };
       const fastForward = headAfter === (await revision(dir, ref));
-      return { result: "merged", fastForward, stashKept };
+      const newCommits = await countNew(dir, headBefore, ref);
+      return { result: "merged", fastForward, newCommits, stashKept };
     },
   };
+
+  /** The commits of `to` that are not in `from`; all of them for an unborn `from`. */
+  async function countNew(
+    dir: string,
+    from: string | undefined,
+    to: string,
+  ): Promise<number> {
+    const range = from === undefined ? to : `${from}..${to}`;
+    const count = await output(["-C", dir, "rev-list", "--count", range, "--"]);
+    return Number.parseInt(count, 10);
+  }
 
   async function unmerged(
     dir: string,

@@ -82,7 +82,7 @@ The default branch is `default-branch` of the repo in the config, else the branc
 The command takes the codebase lock, `.crossrepo/xr.lock`, then checks everything before it changes anything. When a check fails, nothing changes.
 
 1. The project folder must not exist. Any folder at that path counts, also one with the same slug from another branch (`feat--x` and `feat/x`), or one that differs only in case on a file system that ignores case.
-2. `git fetch origin` runs in each repo, with one step line each. A failed fetch fails the command.
+2. `git fetch origin` runs in each repo, with one step line each. git's own output shows only with `--verbose`, never with `--json`. A failed fetch fails the command.
 3. Each repo must have a default branch.
 4. The branch must not be checked out in the codebase repo or in any other worktree of the repo. `xr` never uses `git worktree add --force`.
 5. When `pre-create` or `post-create` is set, `sh` must be found.
