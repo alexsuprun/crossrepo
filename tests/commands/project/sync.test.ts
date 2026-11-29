@@ -419,7 +419,7 @@ describe("xr project sync: the merge", () => {
     const lines =
       "✓ api: up to date\n✓ web: fast-forwarded to origin/main, 3 new commits\n✓ docs: up to date\n";
     expect(result.stdout).toBe(
-      `.projects/feat--login\n\nfeat/login\n\n${lines}`,
+      `${join(".projects", "feat--login")}\n\nfeat/login\n\n${lines}`,
     );
     expect(result.stderr).toBe(lines);
   });
@@ -430,7 +430,7 @@ describe("xr project sync: the merge", () => {
     expect(result.code).toBe(0);
     const line = "✓ api: fast-forwarded to origin/main, 1 new commit";
     expect(result.stdout).toBe(
-      `.projects/feat--login\n\nfeat/login\n\n${line}\n`,
+      `${join(".projects", "feat--login")}\n\nfeat/login\n\n${line}\n`,
     );
     expect(result.stderr).toMatch(/main +-> origin\/main/);
     expect(result.stderr.search(/main +-> origin\/main/)).toBeLessThan(
