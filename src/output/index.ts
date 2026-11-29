@@ -79,7 +79,7 @@ export interface RepoItem {
   hint?: Text;
   /** Where the branch of a new worktree came from: `local`, `tracking` or `new`. JSON only. */
   source?: string;
-  /** `xr project remove --delete-branch` deleted the branch. JSON only. */
+  /** `xr project remove` or `xr project repo remove` deleted the branch, as `project.delete-branch` says. JSON only. */
   branchDeleted?: boolean;
   /** The files with a merge conflict. JSON only; the message names them. */
   files?: string[];

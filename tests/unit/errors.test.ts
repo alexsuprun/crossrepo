@@ -60,6 +60,7 @@ describe("ERROR_CODES", () => {
       "checks-failed",
       "reserved-var-name",
       "profile-not-found",
+      "branches-not-merged",
       "upgrade-unsupported-install",
       "upgrade-failed",
       "package-manager-not-found",
@@ -69,8 +70,9 @@ describe("ERROR_CODES", () => {
     }
   });
 
-  test("holds the warning code branch-not-merged", () => {
-    expect(ERROR_CODES).toContain("branch-not-merged");
+  test("holds the warning code branch-not-pushed; branch-not-merged is gone", () => {
+    expect(ERROR_CODES).toContain("branch-not-pushed");
+    expect(ERROR_CODES as readonly string[]).not.toContain("branch-not-merged");
   });
 
   test("holds the lock and Ctrl-C codes", () => {

@@ -322,6 +322,7 @@ export function configView({
     preRemove: values.project?.["pre-remove"] ?? [],
     postRemove: values.project?.["post-remove"] ?? [],
     vars: values.project?.vars ?? {},
+    deleteBranch: values.project?.["delete-branch"] ?? "none",
     profiles: Object.fromEntries(
       Object.entries(values.profiles ?? {}).map(([name, profile]) => [
         name,
@@ -331,6 +332,9 @@ export function configView({
           ...(profile["pre-remove"] && { preRemove: profile["pre-remove"] }),
           ...(profile["post-remove"] && { postRemove: profile["post-remove"] }),
           ...(profile.vars && { vars: profile.vars }),
+          ...(profile["delete-branch"] && {
+            deleteBranch: profile["delete-branch"],
+          }),
         },
       ]),
     ),
@@ -590,7 +594,7 @@ export function createProgram({ write, help, select }: ProgramHooks): Command {
   const removeProject: Command = project
     .command("remove")
     .description(
-      "remove the worktrees and the folder of one project; keep the branches",
+      "remove the worktrees and the folder of one project; `project.delete-branch` decides what happens to the branches",
     )
     // Optional for commander, so a missing project is the current project, else our picker or `missing-argument`.
     .argument(
@@ -600,10 +604,6 @@ export function createProgram({ write, help, select }: ProgramHooks): Command {
     .option(
       "--force",
       "remove worktrees even when they have uncommitted changes",
-    )
-    .option(
-      "--delete-branch",
-      "also delete each merged branch with `git branch -d`",
     )
     .allowExcessArguments(false)
     .helpOption("-h, --help", "print this help")
@@ -635,10 +635,6 @@ export function createProgram({ write, help, select }: ProgramHooks): Command {
     .option(
       "--force",
       "remove worktrees even when they have uncommitted changes",
-    )
-    .option(
-      "--delete-branch",
-      "also delete each merged branch with `git branch -d`",
     )
     .helpOption("-h, --help", "print this help")
     .action(() =>

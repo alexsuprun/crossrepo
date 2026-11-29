@@ -226,16 +226,16 @@ Options:
 ```text
 Usage: xr project remove [options] [project]
 
-remove the worktrees and the folder of one project; keep the branches
+remove the worktrees and the folder of one project; `project.delete-branch`
+decides what happens to the branches
 
 Arguments:
-  project          the project folder name or branch; default: the current
-                   project, after a yes/no question in a terminal
+  project     the project folder name or branch; default: the current project,
+              after a yes/no question in a terminal
 
 Options:
-  --force          remove worktrees even when they have uncommitted changes
-  --delete-branch  also delete each merged branch with `git branch -d`
-  -h, --help       print this help
+  --force     remove worktrees even when they have uncommitted changes
+  -h, --help  print this help
 ```
 
 ## xr project repo add
@@ -268,7 +268,6 @@ Options:
   --project <project>  the project folder name or branch; default: the current
                        project
   --force              remove worktrees even when they have uncommitted changes
-  --delete-branch      also delete each merged branch with `git branch -d`
   -h, --help           print this help
 ```
 

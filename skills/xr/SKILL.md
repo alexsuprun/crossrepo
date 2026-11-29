@@ -31,7 +31,7 @@ On `missing-argument`, the command did not get a value it needs. When the user's
 
 ## Rules
 
-- Never add `--force` or `--delete-branch` unless the user says yes to it in this conversation. Show what it would delete first.
+- Never add `--force`, or set or change `project.delete-branch` in a config file, unless the user says yes to it in this conversation. Show what it would delete first.
 - Always pass `<project>` to `xr project remove`. With `--no-interactive` and no name in a project folder, it removes the current project with no question.
 - Never commit, push, stash or delete files to make an `xr` command pass, unless the user asks for it.
 - Run `xr upgrade` only when the user asks for it: it changes the global install with no question. To report on versions, use `xr upgrade --check`.
@@ -49,8 +49,9 @@ These codes need a special action. For any other code, show `message` and `hint`
 | `repos-failed` | Read `repos`. Show each `failed` or `conflict` repo with its message and hint. Run `xr project doctor --json --no-interactive` or `xr codebase doctor --json --no-interactive` when the cause is not clear. |
 | `branch-in-use` | Show `error.details.repo` and `error.details.path`, where the branch is checked out. Let the user choose another branch or free that one. |
 | `project-exists` | A folder is at `error.details.path` already. Show the hint and let the user choose. |
+| `branches-not-merged` | `project.delete-branch` is `merged`, and the branches in `error.details.branches` are not merged into `origin/<default branch>`. Show each repo and branch. Offer the ways out from the hint: merge the branch, run `git fetch` in the repo, or set the key the hint names to `all` in `.crossrepo/config.local.yaml`, run the command again, then remove that setting. Do each only with the user's yes. `--force` does not help. |
 | `no-default-branch` | Show the hint, with the git command that sets `origin/HEAD`. Run it only with the user's yes. |
-| `profile-not-found` | As an error of `xr project create --profile`, the message lists the profiles. Ask the user which one to use; do not add a profile to the config yourself. As a warning of `xr project remove`, the remove used the `project` hooks; show it. |
+| `profile-not-found` | As an error of `xr project create --profile`, the message lists the profiles. Ask the user which one to use; do not add a profile to the config yourself. As a warning of `xr project remove` or `xr project repo remove`, the remove used the `project` keys; show it. |
 | `upgrade-unsupported-install` | `xr upgrade` cannot upgrade this install (`bunx`, `npx`, a project `node_modules` or a source checkout). Show the hint. Install crossrepo globally only when the user asks. |
 | `package-manager-not-found` | The package manager in `error.details.manager` is not on `PATH`. Show the message and ask the user how to go on. |
 | `upgrade-failed` | Show the message and the hint. Never run the install again with `sudo` and never change the npm or bun config; let the user run the hint command. |

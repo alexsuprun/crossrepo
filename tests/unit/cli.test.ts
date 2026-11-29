@@ -177,14 +177,15 @@ describe("main", () => {
     expect(info.stdout).toContain("Usage: xr project info [options] [project]");
   });
 
-  test("project remove --help shows [project], --force and --delete-branch", async () => {
+  test("project remove --help shows [project] and --force, not --delete-branch", async () => {
     const result = await run(["project", "remove", "--help"]);
     expect(result.code).toBe(0);
     expect(result.stdout).toContain(
       "Usage: xr project remove [options] [project]",
     );
     expect(result.stdout).toContain("--force");
-    expect(result.stdout).toContain("--delete-branch");
+    expect(result.stdout).toContain("project.delete-branch");
+    expect(result.stdout).not.toContain("--delete-branch");
   });
 
   test("project create --help shows --profile <name>; project remove has no --profile", async () => {
@@ -226,7 +227,7 @@ describe("main", () => {
       "Usage: xr project repo remove [options] [repos...]",
     );
     expect(remove.stdout).toContain("--force");
-    expect(remove.stdout).toContain("--delete-branch");
+    expect(remove.stdout).not.toContain("--delete-branch");
     const list = await run(["project", "repo", "list", "--help"]);
     expect(list.stdout).toContain("Usage: xr project repo list [options]");
     for (const result of [add, remove, list]) {
@@ -608,6 +609,7 @@ describe("configView", () => {
       preRemove: [],
       postRemove: [],
       vars: {},
+      deleteBranch: "none",
       profiles: {},
       unknownKeys: [],
     });
@@ -637,9 +639,11 @@ describe("configView", () => {
           "pre-remove": ["c"],
           "post-remove": ["d", "e"],
           vars: { PORT: "5432" },
+          "delete-branch": "merged",
         },
       },
     });
+    expect(view.deleteBranch).toBe("merged");
     expect(view.name).toBe("shop");
     expect(view.postCreate).toEqual(["a", "b"]);
     expect(view.preCreate).toEqual(["p"]);
@@ -659,6 +663,7 @@ describe("configView", () => {
             "pre-remove": ["c"],
             "post-remove": ["d"],
             vars: { X: "1" },
+            "delete-branch": "all",
           },
           q: { "post-create": ["e"] },
         },
@@ -671,6 +676,7 @@ describe("configView", () => {
         preRemove: ["c"],
         postRemove: ["d"],
         vars: { X: "1" },
+        deleteBranch: "all",
       },
       q: { postCreate: ["e"] },
     });

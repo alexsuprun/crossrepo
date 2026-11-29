@@ -131,6 +131,28 @@ describe("xr config show in a codebase", () => {
     ]);
   });
 
+  test("project.delete-branch shows with its source, also in a profile", async () => {
+    writeFile(
+      codebaseFile,
+      "project:\n  delete-branch: merged\nprofiles:\n  spike:\n    delete-branch: all\n",
+    );
+    const result = await json(["config", "show"]);
+    expect(result.code).toBe(0);
+    expect(result.data.warnings).toEqual([]);
+    expect(
+      result.data.entries.filter(({ key }: { key: string }) =>
+        key.endsWith("delete-branch"),
+      ),
+    ).toEqual([
+      { key: "project.delete-branch", value: "merged", source: codebaseFile },
+      {
+        key: "profiles.spike.delete-branch",
+        value: "all",
+        source: codebaseFile,
+      },
+    ]);
+  });
+
   test("the default projects-dir has the source default", async () => {
     writeFile(codebaseFile, "");
     expect((await json(["config", "show"])).data.entries).toEqual([
