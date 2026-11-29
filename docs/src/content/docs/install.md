@@ -23,6 +23,18 @@ Check that it works:
 xr --version
 ```
 
+## Upgrade
+
+To install the latest version, run:
+
+```sh
+xr upgrade
+```
+
+It uses the package manager that installed `xr`: `npm` for `npm i -g`, `bun` for `bun add -g`. To only see the current and the latest version, run `xr upgrade --check`. See [xr upgrade](../commands/upgrade/).
+
+With `bunx`, there is nothing to upgrade: run `bunx crossrepo@latest` to get the latest version.
+
 ## Run with bunx
 
 To run crossrepo with no Node and no global install, use `bunx`. It needs only Bun 1.3 or newer.

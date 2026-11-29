@@ -34,6 +34,7 @@ On `missing-argument`, the command did not get a value it needs. When the user's
 - Never add `--force` or `--delete-branch` unless the user says yes to it in this conversation. Show what it would delete first.
 - Always pass `<project>` to `xr project remove`. With `--no-interactive` and no name in a project folder, it removes the current project with no question.
 - Never commit, push, stash or delete files to make an `xr` command pass, unless the user asks for it.
+- Run `xr upgrade` only when the user asks for it: it changes the global install with no question. To report on versions, use `xr upgrade --check`.
 
 ## Error codes
 
@@ -50,6 +51,9 @@ These codes need a special action. For any other code, show `message` and `hint`
 | `project-exists` | A folder is at `error.details.path` already. Show the hint and let the user choose. |
 | `no-default-branch` | Show the hint, with the git command that sets `origin/HEAD`. Run it only with the user's yes. |
 | `profile-not-found` | As an error of `xr project create --profile`, the message lists the profiles. Ask the user which one to use; do not add a profile to the config yourself. As a warning of `xr project remove`, the remove used the `project` hooks; show it. |
+| `upgrade-unsupported-install` | `xr upgrade` cannot upgrade this install (`bunx`, `npx`, a project `node_modules` or a source checkout). Show the hint. Install crossrepo globally only when the user asks. |
+| `package-manager-not-found` | The package manager in `error.details.manager` is not on `PATH`. Show the message and ask the user how to go on. |
+| `upgrade-failed` | Show the message and the hint. Never run the install again with `sudo` and never change the npm or bun config; let the user run the hint command. |
 | `missing-argument` | See [Missing arguments](#missing-arguments). |
 
 ## Sync conflicts

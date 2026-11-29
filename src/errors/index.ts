@@ -38,6 +38,9 @@ export const ERROR_CODES = [
   "checks-failed",
   "reserved-var-name",
   "profile-not-found",
+  "upgrade-unsupported-install",
+  "upgrade-failed",
+  "package-manager-not-found",
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

@@ -21,6 +21,8 @@ Options:
 Commands:
   doctor                  check the codebase or the project of this folder;
                           print each problem with its fix
+  upgrade [options]       install the latest crossrepo with the package manager
+                          that installed xr
   config                  show the config
   codebase                set up and change the codebase
   project                 make and change projects
@@ -35,6 +37,18 @@ check the codebase or the project of this folder; print each problem with its
 fix
 
 Options:
+  -h, --help  print this help
+```
+
+## xr upgrade
+
+```text
+Usage: xr upgrade [options]
+
+install the latest crossrepo with the package manager that installed xr
+
+Options:
+  --check     only print the current and the latest version
   -h, --help  print this help
 ```
 

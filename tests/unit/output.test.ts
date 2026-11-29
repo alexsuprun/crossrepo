@@ -385,6 +385,26 @@ describe("report in text mode", () => {
     expect(written.stdout).toBe("1.2.3\n\nx\n");
   });
 
+  test("a jsonOnly value block prints nothing in text, and keeps its key in JSON", () => {
+    const hidden: Block = {
+      type: "value",
+      key: "manager",
+      value: "npm",
+      jsonOnly: true,
+    };
+    const text = capture("plain");
+    text.out.report({ blocks: [hidden, version] });
+    expect(text.written).toEqual({ stdout: "1.2.3\n", stderr: "" });
+    const json = capture("json");
+    json.out.report({ blocks: [hidden, version] });
+    expect(JSON.parse(json.written.stdout)).toEqual({
+      ok: true,
+      warnings: [],
+      manager: "npm",
+      version: "1.2.3",
+    });
+  });
+
   test("an empty report prints nothing", () => {
     const { out, written } = capture("plain");
     out.report({ blocks: [] });
