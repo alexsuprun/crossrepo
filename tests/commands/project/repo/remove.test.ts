@@ -437,7 +437,7 @@ describe("xr project repo remove: hooks", () => {
     const pre = join(env.iso.root, "pre.txt");
     const post = join(env.iso.root, "post.txt");
     const show = (out: string) =>
-      `{ basename "$PWD"; echo "$CROSSREPO_HOOK"; echo "$CROSSREPO_PROJECT_REPOS"; echo "--"; echo "$CROSSREPO_REPOS"; if [ -e web ]; then echo has-web; else echo no-web; fi; } > "${out}"`;
+      `{ basename "$PWD"; echo "$CROSSREPO_HOOK"; echo "$CROSSREPO_PROJECT_REPOS"; echo "--"; echo "$CROSSREPO_CHANGED_REPOS"; if [ -e web ]; then echo has-web; else echo no-web; fi; } > "${out}"`;
     t.hooks({
       "pre-repo-remove": [show(pre)],
       "post-repo-remove": [show(post)],
@@ -463,6 +463,49 @@ describe("xr project repo remove: hooks", () => {
       "--",
       "web",
       "no-web",
+    ]);
+  });
+
+  test("the 8 built-in vars and project.vars, with 2 repos in record order", async () => {
+    const pre = join(env.iso.root, "pre.txt");
+    const post = join(env.iso.root, "post.txt");
+    const show = (out: string) =>
+      `for v in "$CROSSREPO_CODEBASE_PATH" "$CROSSREPO_CODEBASE_NAME" "$CROSSREPO_PROJECT_PATH" "$CROSSREPO_PROJECT_NAME" "$CROSSREPO_PROJECT_BRANCH" "$CROSSREPO_HOOK" "$PORT" "$DEBUG" "--" "$CROSSREPO_PROJECT_REPOS" "--" "$CROSSREPO_CHANGED_REPOS"; do printf "%s\\n" "$v"; done > "${out}"`;
+    t.hooks(
+      { "pre-repo-remove": [show(pre)], "post-repo-remove": [show(post)] },
+      "  vars:\n    PORT: 5432\n    DEBUG: true",
+    );
+    const result = await t.json([...REMOVE, "docs", "web"], {
+      cwd: env.login,
+    });
+    expect(result.code).toBe(0);
+    expect(result.data.warnings).toEqual([]);
+    const vars = (hook: string) => [
+      env.codebase,
+      "shop",
+      env.login,
+      "feat--login",
+      "feat/login",
+      hook,
+      "5432",
+      "true",
+      "--",
+    ];
+    expect(lines(pre)).toEqual([
+      ...vars("pre-repo-remove"),
+      "api",
+      "web",
+      "docs",
+      "--",
+      "web",
+      "docs",
+    ]);
+    expect(lines(post)).toEqual([
+      ...vars("post-repo-remove"),
+      "api",
+      "--",
+      "web",
+      "docs",
     ]);
   });
 

@@ -52,11 +52,11 @@ All 8 hooks are lists under `project:`. `pre-` hooks check, `post-` hooks do the
 - stdin is closed, so a line cannot ask questions.
 - Each line can run for 10 minutes, then it fails.
 - The output goes to stderr.
-- A hook runs once per command, not once per repo. To act in each repo, loop over `$CROSSREPO_REPOS` or `$CROSSREPO_PROJECT_REPOS`.
+- A hook runs once per command, not once per repo. To act in each repo, loop over `$CROSSREPO_CHANGED_REPOS` or `$CROSSREPO_PROJECT_REPOS`.
 
 ## 4. Use only these variables
 
-- The 8 built-in vars: `CROSSREPO_HOOK`, `CROSSREPO_CODEBASE_PATH`, `CROSSREPO_CODEBASE_NAME`, `CROSSREPO_PROJECT_PATH`, `CROSSREPO_PROJECT_NAME`, `CROSSREPO_PROJECT_BRANCH`, `CROSSREPO_PROJECT_REPOS` (one repo per line; it includes the repos with `always: true` that `xr project create` added; in a repo hook, the repos before the change in `pre-` and after it in `post-`), `CROSSREPO_REPOS` (the repos the command adds or removes, one per line; in the create and remove hooks, the same as `CROSSREPO_PROJECT_REPOS`).
+- The 8 built-in vars: `CROSSREPO_HOOK`, `CROSSREPO_CODEBASE_PATH`, `CROSSREPO_CODEBASE_NAME`, `CROSSREPO_PROJECT_PATH`, `CROSSREPO_PROJECT_NAME`, `CROSSREPO_PROJECT_BRANCH`, `CROSSREPO_PROJECT_REPOS` (one repo per line; it includes the repos with `always: true` that `xr project create` added; in a repo hook, the repos before the change in `pre-` and after it in `post-`), `CROSSREPO_CHANGED_REPOS` (the repos the command adds or removes, one per line; in the create and remove hooks, the same as `CROSSREPO_PROJECT_REPOS`).
 - Do not write a `post-create` hook that links or adds a shared repo to each project. Set `always: true` on that repo instead: a hook cannot add a repo, because an `xr` command started by a hook fails with `lock-held`.
 - Each `project.vars` entry, under its exact name.
 - In `pre-create` and `post-remove`, the project folder and the worktrees do not exist.

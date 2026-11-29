@@ -114,7 +114,7 @@ describe("hookVars", () => {
       CROSSREPO_PROJECT_NAME: "feat--x",
       CROSSREPO_PROJECT_BRANCH: "feat/x",
       CROSSREPO_PROJECT_REPOS: "api\nweb",
-      CROSSREPO_REPOS: "web",
+      CROSSREPO_CHANGED_REPOS: "web",
       CROSSREPO_HOOK: "post-repo-add",
     });
   });

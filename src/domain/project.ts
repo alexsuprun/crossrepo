@@ -79,7 +79,7 @@ export function hookVars(input: HookVarsInput): Record<string, string> {
     CROSSREPO_PROJECT_NAME: input.projectName,
     CROSSREPO_PROJECT_BRANCH: input.branch,
     CROSSREPO_PROJECT_REPOS: input.repos.join("\n"),
-    CROSSREPO_REPOS: input.changed.join("\n"),
+    CROSSREPO_CHANGED_REPOS: input.changed.join("\n"),
     CROSSREPO_HOOK: input.hook,
   };
 }

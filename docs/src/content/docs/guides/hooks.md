@@ -44,7 +44,7 @@ A list in a later config level replaces the whole list of an earlier level. So `
 - Each list item is one line. A line can have many commands, or many text lines with a YAML `|` block.
 - Each line runs with `sh -c`: `/bin/sh` on macOS, Linux and WSL, and the `sh.exe` of [Git for Windows](https://gitforwindows.org) on native Windows.
 - The lines run one at a time, in list order. The first line that fails stops the hook, and the lines after it do not run.
-- A hook runs once per command, not once per repo. To do something in each repo, loop over `$CROSSREPO_REPOS` or `$CROSSREPO_PROJECT_REPOS`.
+- A hook runs once per command, not once per repo. To do something in each repo, loop over `$CROSSREPO_CHANGED_REPOS` or `$CROSSREPO_PROJECT_REPOS`.
 - The current folder is the project folder, such as `~/work/acme/.projects/feat--login`, for `post-create`, `pre-remove` and the 4 repo hooks. For `pre-create` and `post-remove`, the project folder does not exist, so the current folder is the codebase folder, such as `~/work/acme`.
 - stdin is closed, so a line cannot ask questions.
 - The output of each line, stdout and stderr, goes to the stderr of `xr`. This is also true with `--json`, so stdout keeps one JSON object.
@@ -67,7 +67,7 @@ Each line gets your environment plus these 8 variables:
 | `CROSSREPO_PROJECT_NAME` | The project folder name, such as `feat--login`. |
 | `CROSSREPO_PROJECT_BRANCH` | The branch, such as `feat/login`. |
 | `CROSSREPO_PROJECT_REPOS` | The repos of the project, one per line, in record order. These include the repos with `always: true` that `xr project create` added, see [Repos in every project](../../commands/project-create/#repos-in-every-project). In the repo hooks, it is the repos at that moment: before the change in `pre-repo-add` and `pre-repo-remove`, after it in `post-repo-add` and `post-repo-remove`. |
-| `CROSSREPO_REPOS` | The repos that the command adds or removes, one per line. In the create and remove hooks, it is the same as `CROSSREPO_PROJECT_REPOS`. |
+| `CROSSREPO_CHANGED_REPOS` | The repos that the command adds or removes, one per line. `xr project repo add` gives them in codebase config order, and `xr project repo remove` in record order. In the create and remove hooks, it is the same as `CROSSREPO_PROJECT_REPOS`. |
 | `CROSSREPO_HOOK` | The hook that runs, such as `pre-create` or `post-repo-remove`. |
 
 The folder of a repo in the codebase is `$CROSSREPO_CODEBASE_PATH/<repo>`, and its worktree is `$CROSSREPO_PROJECT_PATH/<repo>`. In `pre-create` and `post-remove`, the worktrees do not exist.
@@ -188,13 +188,15 @@ project:
     - |
       saved="$CROSSREPO_CODEBASE_PATH/.saved/$CROSSREPO_PROJECT_NAME"
       stamp="$(date +%Y%m%d-%H%M%S)"
-      printf '%s\n' "$CROSSREPO_REPOS" | while read -r repo; do
+      printf '%s\n' "$CROSSREPO_CHANGED_REPOS" | while read -r repo; do
         if [ -d "$repo/ai-docs" ]; then
-          mkdir -p "$saved"
-          mv "$repo/ai-docs" "$saved/$repo-ai-docs-$stamp"
+          mkdir -p "$saved" || exit 1
+          mv "$repo/ai-docs" "$saved/$repo-ai-docs-$stamp" || exit 1
         fi
       done
 ```
+
+Keep each `|| exit 1`. The exit code of a `while` loop is the exit code of its last pass only, so without it a failed `mv` for one repo is hidden when the next repo passes. The hook then passes, and `xr` deletes the worktree with the folder still in it. With `exit 1`, the loop stops, the hook fails and nothing is removed.
 
 ## Security
 

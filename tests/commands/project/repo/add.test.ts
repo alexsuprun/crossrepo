@@ -426,7 +426,7 @@ describe("xr project repo add: hooks", () => {
     const pre = join(env.iso.root, "pre.txt");
     const post = join(env.iso.root, "post.txt");
     const show = (out: string) =>
-      `{ basename "$PWD"; echo "$CROSSREPO_HOOK"; echo "$CROSSREPO_PROJECT_REPOS"; echo "--"; echo "$CROSSREPO_REPOS"; if [ -e web ]; then echo has-web; else echo no-web; fi; } > "${out}"`;
+      `{ basename "$PWD"; echo "$CROSSREPO_HOOK"; echo "$CROSSREPO_PROJECT_REPOS"; echo "--"; echo "$CROSSREPO_CHANGED_REPOS"; if [ -e web ]; then echo has-web; else echo no-web; fi; } > "${out}"`;
     t.hooks({ "pre-repo-add": [show(pre)], "post-repo-add": [show(post)] });
     const result = await t.json([...ADD, "web"], { cwd: env.login });
     expect(result.code).toBe(0);
@@ -448,6 +448,46 @@ describe("xr project repo add: hooks", () => {
       "has-web",
     ]);
     expect(result.stderr).toContain("pre-repo-add: {");
+  });
+
+  test("the 8 built-in vars and project.vars, with 2 repos in config order", async () => {
+    const pre = join(env.iso.root, "pre.txt");
+    const post = join(env.iso.root, "post.txt");
+    const show = (out: string) =>
+      `for v in "$CROSSREPO_CODEBASE_PATH" "$CROSSREPO_CODEBASE_NAME" "$CROSSREPO_PROJECT_PATH" "$CROSSREPO_PROJECT_NAME" "$CROSSREPO_PROJECT_BRANCH" "$CROSSREPO_HOOK" "$PORT" "$DEBUG" "--" "$CROSSREPO_PROJECT_REPOS" "--" "$CROSSREPO_CHANGED_REPOS"; do printf "%s\\n" "$v"; done > "${out}"`;
+    t.hooks(
+      { "pre-repo-add": [show(pre)], "post-repo-add": [show(post)] },
+      "  vars:\n    PORT: 5432\n    DEBUG: true",
+    );
+    const result = await t.json([...ADD, "docs", "web"], { cwd: env.login });
+    expect(result.code).toBe(0);
+    const vars = (hook: string) => [
+      env.codebase,
+      "shop",
+      env.login,
+      "feat--login",
+      "feat/login",
+      hook,
+      "5432",
+      "true",
+      "--",
+    ];
+    expect(lines(pre)).toEqual([
+      ...vars("pre-repo-add"),
+      "api",
+      "--",
+      "web",
+      "docs",
+    ]);
+    expect(lines(post)).toEqual([
+      ...vars("post-repo-add"),
+      "api",
+      "web",
+      "docs",
+      "--",
+      "web",
+      "docs",
+    ]);
   });
 
   test("a failing pre-repo-add: hook-failed, nothing changes", async () => {

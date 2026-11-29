@@ -882,7 +882,7 @@ describe("xr project create: always repos", () => {
 
   test("an always repo that is not named is added, and hooks see it in CROSSREPO_PROJECT_REPOS", async () => {
     postCreate([
-      'printf "%s" "$CROSSREPO_PROJECT_REPOS" > repos.txt; printf "%s" "$CROSSREPO_REPOS" > changed.txt',
+      'printf "%s" "$CROSSREPO_PROJECT_REPOS" > repos.txt; printf "%s" "$CROSSREPO_CHANGED_REPOS" > changed.txt',
     ]);
     always("api");
     const result = await json([...CREATE, "feat/x", "web"]);

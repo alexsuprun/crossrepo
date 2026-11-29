@@ -34,7 +34,7 @@ A config that cannot load, for example a file with invalid YAML, still fails bef
 Some details:
 
 - `unknown-config-key`: an unknown key is only a warning, never an error. Other commands print the same problem as a live warning; this command shows it only as a check, so you do not see it twice.
-- `reserved-var-name`: the names that start with `CROSSREPO_` belong to the hook variables of `xr`. [`xr project create`](../project-create/) and [`xr project remove`](../project-remove/) fail with `reserved-var-name` when the config has such a name.
+- `reserved-var-name`: the names that start with `CROSSREPO_` belong to the hook variables of `xr`. [`xr project create`](../project-create/), [`xr project remove`](../project-remove/), [`xr project repo add`](../project-repo-add/) and [`xr project repo remove`](../project-repo-remove/) fail with `reserved-var-name` when the config has such a name.
 - `repo-not-in-config` and `repo-folder-missing`: a key of `repos:` with nothing under it, such as `web:`, counts as a repo. A configured repo folder that exists but has no `.git` is not reported here; `xr codebase clone` and `xr codebase repo list` tell you about it.
 - `agents-heading-no-repo` and `agents-repo-no-heading`: headings match repo names with case ignored. Only the first `## Repos` section counts, and a heading in a code block does not count. When `AGENTS.md` or its `## Repos` section is missing, `agents-repo-no-heading` gives one item with no message and the fix ``add a `## Repos` section with one `### <repo>` per repo``, and `agents-heading-no-repo` is `ok`. With no repos in the config, `agents-repo-no-heading` is `ok`.
 - `stale-worktree`: only repos of `repos:` whose folder has a `.git` are checked.
