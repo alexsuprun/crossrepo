@@ -1,5 +1,0 @@
----
-"crossrepo": minor
----
-
-**Breaking:** remove the `--delete-branch` flag of `xr project remove` and `xr project repo remove`. A command that still passes it fails with a usage error (exit code 2). Set the new config key `project.delete-branch` instead, for example in `.crossrepo/config.local.yaml`. Its values are `none` (the default: keep the branches), `merged` and `all`. It works at every config level and in `profiles.<name>`, and the saved profile of a project wins. With `merged`, the remove first checks that each project branch is merged into `origin/<default branch>`, also after a squash merge, and else stops with the new error `branches-not-merged` before `pre-remove` and before anything is removed; `--force` does not skip this check. With `merged` and `all`, `xr` deletes the branches with `git branch -D`. With `all`, a deleted branch that had commits on no remote gives the new warning `branch-not-pushed` with the command to restore it. The warning `branch-not-merged` is gone.
