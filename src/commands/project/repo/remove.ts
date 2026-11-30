@@ -1,6 +1,8 @@
 import { type CommandUnit, codebaseDir } from "../../../domain/ctx.ts";
+import { hasProfile } from "../../../domain/profile.ts";
 import type { Block } from "../../../domain/report.ts";
 import { transaction } from "../../../runners/transaction.ts";
+import { rejectReservedVars } from "../../../services/doctor-checks.ts";
 import {
   removeProjectRepos,
   repoRemoveNames,
@@ -13,6 +15,7 @@ export const projectRepoRemove: CommandUnit = {
   accepts: ["codebase", "project"],
   async run(base, args, options = {}) {
     const codebase = codebaseDir(base.discovery);
+    rejectReservedVars(base.config);
     // Both pickers run before the transaction, so no lock is held while the user picks.
     const project = await targetProject(
       base,
@@ -25,12 +28,16 @@ export const projectRepoRemove: CommandUnit = {
       },
     );
     const names = await repoRemoveNames(base, project, args);
+    const { profile } = project;
+    if (profile !== undefined && hasProfile(base.config, profile)) {
+      rejectReservedVars(base.config, profile);
+    }
     const ctx = {
       ...base,
       config: withSavedProfile(
         base,
-        project.profile,
-        "The remove uses `project.delete-branch`.",
+        profile,
+        "The remove uses the hooks, vars and `delete-branch` of `project`.",
       ),
     };
     const { projectDir, branch, repos, movedOut } = await transaction(

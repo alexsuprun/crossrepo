@@ -108,7 +108,7 @@ Without `--json`, an error goes to stderr and stdout stays empty.
 | `project-exists` | `xr project create` found a folder at the project path already. `error.details.path` is the path. |
 | `branch-in-use` | `xr project create` or `xr project repo add` got a branch that is checked out in the codebase repo or in another worktree. `error.details` is `{ "repo", "path" }`. |
 | `no-default-branch` | `xr project create` or `xr project repo add`, or `xr project remove` or `xr project repo remove` with `project.delete-branch: merged`, found no default branch for a repo: no `default-branch` in the config and no `origin/HEAD`. |
-| `hook-failed` | A `pre-create`, `post-create` or `pre-remove` line failed or timed out. `error.details` has `command`, `exitCode`, `timedOut` and `hookOutput.lines`, the last 20 lines of its output. A failed `post-remove` line is a warning instead, see below. |
+| `hook-failed` | A hook line other than `post-remove` and `post-repo-remove` failed or timed out. `error.details` has `command`, `exitCode`, `timedOut` and `hookOutput.lines`, the last 20 lines of its output. A failed `post-remove` or `post-repo-remove` line is a warning instead, see below. |
 | `sh-not-found` | A hook must run, and Windows has no Git for Windows `sh.exe`. |
 | `project-not-found` | No project of this codebase has the given folder name or branch. `error.details.project` is the name. Run `xr project list` to see the projects. |
 | `uncommitted-changes` | `xr project remove` or `xr project repo remove` found changed, staged or untracked files that git does not ignore in a worktree of the project. `error.details.worktrees` lists each worktree as `{ "repo", "path", "files" }`. Nothing changes. Use `--force` to remove anyway. |
@@ -117,7 +117,7 @@ Without `--json`, an error goes to stderr and stdout stays empty.
 | `repo-already-in-project` | `xr project repo add` got a repo that is in the project already. Nothing changes. |
 | `last-repo` | `xr project repo remove` would remove every repo of the project. Use `xr project remove` to remove the whole project. Nothing changes. |
 | `checks-failed` | A doctor command, such as [`xr codebase doctor`](../commands/codebase-doctor/) or [`xr doctor`](../commands/doctor/), found at least one check item with the status `error`. `checks` lists every item as `{ "id", "status", "message"?, "fix"? }`, next to `error`. |
-| `reserved-var-name` | `xr project create` or `xr project remove` found a name in `project.vars`, or in the `vars` of the profile in use, that starts with `CROSSREPO_`, in any case. The message names each name and its config file. Nothing changes. Run `xr codebase doctor`. |
+| `reserved-var-name` | `xr project create`, `xr project remove`, `xr project repo add` or `xr project repo remove` found a name in `project.vars`, or in the `vars` of the profile in use, that starts with `CROSSREPO_`, in any case. The message names each name and its config file. Nothing changes. Run `xr codebase doctor`. |
 | `profile-not-found` | `xr project create --profile <name>` got a name that the config has no profile for. The message lists the profiles of the config. Nothing changes. As a warning, see below. |
 | `upgrade-unsupported-install` | [`xr upgrade`](../commands/upgrade/) runs from `bunx`, `npx`, the `node_modules` of a project, or a source checkout, so it cannot upgrade. The hint gives the command to use instead. Nothing runs. |
 | `package-manager-not-found` | [`xr upgrade`](../commands/upgrade/) found that `npm` or `bun` installed `xr`, but that package manager is not on `PATH`. `error.details.manager` names it. |
@@ -134,7 +134,7 @@ Warning codes, in `warnings`:
 | `programs-still-running` | `xr project remove` removed the project, but programs, such as a dev server, still run in a folder of it. `lines` has the PID, command and folder of each one. The exit code stays 0. |
 | `branch-not-pushed` | `xr project remove` or `xr project repo remove` with `project.delete-branch: all` deleted a branch that had commits on no remote. The message gives its last commit, and the hint has the `git branch` command to restore it. The exit code stays 0. |
 | `profile-not-found` | `xr project remove` or `xr project repo remove` read a project record whose profile the config does not have any more. The remove uses the keys of `project`. |
-| `hook-failed` | A `post-remove` line of `xr project remove` failed, timed out, or was stopped by Ctrl-C, after the project was removed. `lines` has the last 20 lines of its output. The exit code stays 0. |
+| `hook-failed` | A `post-remove` line of `xr project remove`, or a `post-repo-remove` line of `xr project repo remove`, failed, timed out, or was stopped by Ctrl-C, after the project or the repos were removed. `lines` has the last 20 lines of its output. The exit code stays 0. |
 
 New commands add new codes. A script must handle a code that it does not know as a failure.
 
