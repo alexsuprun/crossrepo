@@ -54,9 +54,7 @@ export interface Warning {
  * JSON a path is absolute and a code is a plain string.
  */
 export type Text =
-  | string
-  | { path: string; homeOnly?: boolean }
-  | { code: string };
+  string | { path: string; homeOnly?: boolean } | { code: string };
 
 /** A `table` cell. In text modes `true` shows as `✓` and `false` as `–`; JSON keeps the boolean. */
 export type Cell = Text | boolean;
