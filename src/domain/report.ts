@@ -7,9 +7,7 @@ export type Tone = "ok" | "warn" | "error" | "muted";
  * `homeOnly` relative to `~` only; a code shows as a command.
  */
 export type Text =
-  | string
-  | { path: string; homeOnly?: boolean }
-  | { code: string };
+  string | { path: string; homeOnly?: boolean } | { code: string };
 
 /** A `table` cell. In text modes `true` shows as `✓` and `false` as `–`; JSON keeps the boolean. */
 export type Cell = Text | boolean;
