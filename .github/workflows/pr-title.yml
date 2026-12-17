@@ -1,9 +1,8 @@
 name: PR title
 
-# pull_request_target runs on fork PRs too. It is safe only because this
-# workflow never checks out or runs PR code.
+# Not pull_request_target: GitHub blocks that trigger on public repos by default.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
 
 permissions:
