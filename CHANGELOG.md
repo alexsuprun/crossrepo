@@ -1,5 +1,11 @@
 # crossrepo
 
+## 0.7.1
+
+### Patch Changes
+
+- [#142](https://github.com/alexsuprun/crossrepo/pull/142) [`c5e7319`](https://github.com/alexsuprun/crossrepo/commit/c5e7319045c7b5944373a5a6170f78adcfde5518) Thanks [@renovate](https://github.com/apps/renovate)! - Update the format and release tools. The `xr` commands work the same as before.
+
 ## 0.7.0
 
 ### Minor Changes
