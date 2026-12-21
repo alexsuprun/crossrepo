@@ -34,6 +34,7 @@ export const ERROR_CODES = [
   "project-drift",
   "branches-not-merged",
   "branch-not-pushed",
+  "merged-check-not-fetched",
   "repo-already-in-project",
   "last-repo",
   "checks-failed",

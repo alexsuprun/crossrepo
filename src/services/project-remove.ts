@@ -71,9 +71,10 @@ export async function removeTarget(
 
 /**
  * The check phase and the delete phase of `xr project remove`, run inside a
- * transaction that holds the lock. The checks change nothing: no drift, no
- * uncommitted changes (unless `force`), each branch merged when `deleteBranch`
- * is `merged`, `sh` found when `pre-remove` or `post-remove` is set, and
+ * transaction that holds the lock. The checks change nothing except
+ * `origin/<default>`, which the merged check fetches: no drift, no uncommitted
+ * changes (unless `force`), each branch merged when `deleteBranch` is
+ * `merged`, `sh` found when `pre-remove` or `post-remove` is set, and
  * `pre-remove` passed. Then the `tx.finals` steps remove the worktrees, the
  * branches unless `deleteBranch` is `none`, and the project folder last.
  * Last, `post-remove` runs in the codebase folder; a failed or stopped line is
@@ -435,13 +436,16 @@ async function deleteProjectBranch(
 /**
  * `branches-not-merged` when a project branch is not merged into
  * `origin/<default branch>` of its repo. A branch that is gone is skipped.
- * Uses the local `origin/<default>` ref as it is, with no fetch. Reads only,
- * apart from `git commit-tree`, which adds a commit that no ref points to.
- * Gives the checked commit of each branch, by repo. `profile` is the saved
- * profile of the project, for the key the hint names.
+ * First fetches only the default branch from origin in each repo whose branch
+ * is there, so a merge made on the remote counts. A failed fetch is a
+ * `merged-check-not-fetched` warning, and the check uses the local ref as it
+ * is; a Ctrl-C is not caught. Changes nothing apart from `origin/<default>`
+ * and `git commit-tree`, which adds a commit that no ref points to. Gives the
+ * checked commit of each branch, by repo. `profile` is the saved profile of
+ * the project, for the key the hint names.
  */
 export async function checkBranchesMerged(
-  ctx: Pick<Ctx, "git" | "config">,
+  ctx: Pick<Ctx, "git" | "config" | "out">,
   signal: AbortSignal,
   codebase: string,
   repos: readonly string[],
@@ -449,7 +453,7 @@ export async function checkBranchesMerged(
   profile: string | undefined,
 ): Promise<Map<string, string>> {
   const checked = new Map<string, string>();
-  const unmerged: { repo: string; branch: string; target: string }[] = [];
+  const unmerged: UnmergedBranch[] = [];
   for (const repo of repos) {
     const dir = join(codebase, repo);
     const commit = await ctx.git.revision(dir, `refs/heads/${branch}`, {
@@ -457,10 +461,11 @@ export async function checkBranchesMerged(
     });
     if (commit === undefined) continue;
     const target = await defaultBranch(ctx, repo, dir, signal);
+    const fetched = await fetchDefaultBranch(ctx, signal, repo, dir, target);
     if (await isMerged(ctx, signal, dir, commit, target)) {
       checked.set(repo, commit);
     } else {
-      unmerged.push({ repo, branch, target });
+      unmerged.push({ repo, branch, target, fetched });
     }
   }
   if (unmerged.length) {
@@ -472,6 +477,42 @@ export async function checkBranchesMerged(
     throw branchesNotMerged(unmerged, key);
   }
   return checked;
+}
+
+interface UnmergedBranch {
+  repo: string;
+  branch: string;
+  target: string;
+  /** The fetch of `origin/<target>` worked. */
+  fetched: boolean;
+}
+
+/**
+ * `git fetch` of `target` only. A `GitError` is a `merged-check-not-fetched`
+ * warning and gives `false`; an aborted `signal` or any other error throws.
+ */
+async function fetchDefaultBranch(
+  ctx: Pick<Ctx, "git" | "out">,
+  signal: AbortSignal,
+  repo: string,
+  dir: string,
+  target: string,
+): Promise<boolean> {
+  try {
+    await ctx.git.fetchBranch(dir, target, { signal });
+    return true;
+  } catch (error) {
+    if (signal.aborted || !(error instanceof GitError)) throw error;
+    ctx.out.emit({
+      type: "warning",
+      warning: {
+        code: "merged-check-not-fetched",
+        message: `Could not fetch ${target} from origin in ${repo}, so the merged check used the local origin/${target}, which can be out of date.`,
+        hint: `Run \`git -C "${dir}" fetch origin ${target}\` to see the error.`,
+      },
+    });
+    return false;
+  }
 }
 
 /**
@@ -504,21 +545,24 @@ async function isMerged(
   return git.cherry(dir, upstream, squash, { signal });
 }
 
-function branchesNotMerged(
-  unmerged: { repo: string; branch: string; target: string }[],
-  key: string,
-): XrError {
+function branchesNotMerged(unmerged: UnmergedBranch[], key: string): XrError {
   const lines = unmerged.map(
     ({ repo, branch, target }) =>
       `  ${repo}: ${branch} (not in origin/${target})`,
   );
+  const notFetched = unmerged
+    .filter(({ fetched }) => !fetched)
+    .map(({ repo }) => repo);
+  const merge = notFetched.length
+    ? `Merge the branches, or, when they are merged already, make \`git fetch\` work in ${notFetched.join(", ")} (xr could not fetch there)`
+    : "Merge the branches";
   return new XrError({
     code: "branches-not-merged",
     message: [
       `\`${key}\` is \`merged\`, but these branches are not merged:`,
       ...lines,
     ].join("\n"),
-    hint: `Merge the branches, or run \`git fetch\` in the repo when they are merged already, then run the command again. To delete them anyway, set \`${key}: all\` (or \`none\` to keep them) in \`.crossrepo/config.local.yaml\`, run the command again, then remove that setting.`,
+    hint: `${merge}, then run the command again. To delete them anyway, set \`${key}: all\` (or \`none\` to keep them) in \`.crossrepo/config.local.yaml\`, run the command again, then remove that setting.`,
     details: {
       branches: unmerged.map(({ repo, branch }) => ({ repo, branch })),
     },

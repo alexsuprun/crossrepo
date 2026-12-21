@@ -335,8 +335,16 @@ describe("xr project remove with project.delete-branch", () => {
     git(dir, "commit", "--quiet", "-m", `add ${file}`);
     return git(dir, "rev-parse", "HEAD").trim();
   };
-  /** Puts the same change as a new commit on origin main, as a squash merge does, and fetches it. */
-  const squashToOrigin = (repo: string, file = "x.txt", text = "x\n") => {
+  /**
+   * Puts the same change as a new commit on origin main, as a squash merge
+   * does, and fetches it unless `fetch` is false.
+   */
+  const squashToOrigin = (
+    repo: string,
+    file = "x.txt",
+    text = "x\n",
+    fetch = true,
+  ) => {
     const work = join(iso.root, `squash-${repo}`);
     git(iso.root, "clone", "--quiet", remotes[repo] as string, work);
     writeFile(join(work, "other.txt"), "other\n");
@@ -346,8 +354,34 @@ describe("xr project remove with project.delete-branch", () => {
     git(work, "add", "--", file);
     git(work, "commit", "--quiet", "-m", "squash");
     git(work, "push", "--quiet", "origin", "main");
-    git(join(codebase, repo), "fetch", "--quiet", "origin");
+    if (fetch) git(join(codebase, repo), "fetch", "--quiet", "origin");
   };
+  /** Points origin of `repo` to a folder that does not exist, so a fetch fails. */
+  const breakOrigin = (repo: string) =>
+    git(
+      join(codebase, repo),
+      "remote",
+      "set-url",
+      "origin",
+      join(iso.root, "gone"),
+    );
+  /** Records the repo folder of each `fetchBranch` call. */
+  const countFetches = () => {
+    const calls: string[] = [];
+    fakeGit((g) => ({
+      ...g,
+      fetchBranch: (dir, branch, options) => {
+        calls.push(`${dir} ${branch}`);
+        return g.fetchBranch(dir, branch, options);
+      },
+    }));
+    return calls;
+  };
+  const notFetched = (repo: string) => ({
+    code: "merged-check-not-fetched",
+    message: `Could not fetch main from origin in ${repo}, so the merged check used the local origin/main, which can be out of date.`,
+    hint: `Run \`git -C "${join(codebase, repo)}" fetch origin main\` to see the error.`,
+  });
   const deleteBranch = (mode: string) =>
     writeFile(localFile(), `project:\n  delete-branch: ${mode}\n`);
   const deleted = (repo: string) => ({
@@ -396,6 +430,127 @@ describe("xr project remove with project.delete-branch", () => {
     expect(result.data.warnings).toEqual([]);
     expect(result.data.repos).toEqual([deleted("api"), deleted("web")]);
     expect(branches("api")).toEqual(["main"]);
+  });
+
+  test("merged, a branch squash-merged on origin that the local origin/main does not have yet: fetched, deleted", async () => {
+    deleteBranch("merged");
+    commitIn("api");
+    squashToOrigin("api", "x.txt", "x\n", false);
+    expect(git(join(codebase, "api"), "rev-parse", "origin/main")).not.toBe(
+      git(remotes.api as string, "rev-parse", "main"),
+    );
+    const calls = countFetches();
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(0);
+    expect(result.data.warnings).toEqual([]);
+    expect(result.data.repos).toEqual([deleted("api"), deleted("web")]);
+    expect(branches("api")).toEqual(["main"]);
+    expect(calls).toEqual([
+      `${join(codebase, "api")} main`,
+      `${join(codebase, "web")} main`,
+    ]);
+  });
+
+  test("merged, the fetch runs before pre-remove and before any worktree is removed", async () => {
+    const out = join(iso.root, "pre.txt");
+    preRemove([`touch "${out}"`]);
+    deleteBranch("merged");
+    const seen: boolean[][] = [];
+    fakeGit((g) => ({
+      ...g,
+      fetchBranch: (dir, branch, options) => {
+        seen.push([
+          existsSync(out),
+          existsSync(join(login, "api")),
+          existsSync(join(login, "web")),
+        ]);
+        return g.fetchBranch(dir, branch, options);
+      },
+    }));
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(0);
+    expect(seen).toEqual([
+      [false, true, true],
+      [false, true, true],
+    ]);
+    expect(existsSync(out)).toBe(true);
+  });
+
+  test("merged, the fetch fails and the local ref has the merge: deleted, a merged-check-not-fetched warning, exit 0", async () => {
+    deleteBranch("merged");
+    breakOrigin("api");
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(0);
+    expect(result.data.warnings).toEqual([notFetched("api")]);
+    expect(result.data.repos).toEqual([deleted("api"), deleted("web")]);
+    expect(branches("api")).toEqual(["main"]);
+  });
+
+  test("merged, the fetch fails and the local ref is stale: branches-not-merged with a git fetch hint, nothing changed", async () => {
+    deleteBranch("merged");
+    commitIn("api");
+    squashToOrigin("api", "x.txt", "x\n", false);
+    breakOrigin("api");
+    const before = state();
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(1);
+    expect(result.data.error.code).toBe("branches-not-merged");
+    expect(result.data.error.details).toEqual({
+      branches: [{ repo: "api", branch: "feat/login" }],
+    });
+    expect(result.data.error.hint).toContain("git fetch");
+    expect(result.data.warnings).toEqual([notFetched("api")]);
+    expect(state()).toEqual(before);
+  });
+
+  test("merged, a git error that is not a GitError is not turned into a warning", async () => {
+    deleteBranch("merged");
+    fakeGit((g) => withFault(g, "fetchBranch", 1, new Error("boom")));
+    const before = state();
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(1);
+    expect(result.data.error.code).toBe("internal");
+    expect(state()).toEqual(before);
+  });
+
+  test("merged, Ctrl-C during the fetch: interrupted, no warning, nothing changed, exit 130", async () => {
+    deleteBranch("merged");
+    fakeGit((g) => ({
+      ...g,
+      fetchBranch: () => {
+        interrupts.fire();
+        return Promise.reject(
+          new GitError({ args: ["fetch"], exitCode: null, stderr: "" }),
+        );
+      },
+    }));
+    const before = state();
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(130);
+    expect(result.data.error.code).toBe("interrupted");
+    expect(result.data.warnings).toEqual([]);
+    expect(state()).toEqual(before);
+    expect(existsSync(lockFile)).toBe(false);
+  });
+
+  for (const mode of ["all", "none"]) {
+    test(`${mode}: no fetch`, async () => {
+      deleteBranch(mode);
+      const calls = countFetches();
+      const result = await json([...REMOVE, "feat--login"]);
+      expect(result.code).toBe(0);
+      expect(calls).toEqual([]);
+    });
+  }
+
+  test("merged, a branch deleted by hand: no fetch in that repo", async () => {
+    deleteBranch("merged");
+    git(join(login, "api"), "switch", "--quiet", "-c", "other");
+    git(join(codebase, "api"), "branch", "-D", "feat/login");
+    const calls = countFetches();
+    const result = await json([...REMOVE, "feat--login"]);
+    expect(result.code).toBe(0);
+    expect(calls).toEqual([`${join(codebase, "web")} main`]);
   });
 
   test("merged, a squash-merged branch with two commits: deleted", async () => {
@@ -490,7 +645,7 @@ describe("xr project remove with project.delete-branch", () => {
     });
     expect(error.message).toContain("  api: feat/login (not in origin/main)");
     expect(error.message).not.toContain("<default branch>");
-    expect(error.hint).toContain("git fetch");
+    expect(error.hint).not.toContain("git fetch");
     expect(error.hint).toContain("`project.delete-branch: all`");
     expect(error.hint).toContain("config.local.yaml");
     expect(error.hint).toContain("remove that setting");

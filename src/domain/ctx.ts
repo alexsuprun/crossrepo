@@ -158,6 +158,12 @@ export interface CtxGit {
   uncommittedFiles(dir: string, options?: GitCallOptions): Promise<string[]>;
   /** `git -C <dir> fetch origin`. git's output shows on stderr only with `verbose`. */
   fetch(dir: string, options?: GitCallOptions): Promise<void>;
+  /** Fetches only `<branch>` of origin into `origin/<branch>`, with no tags. git's output shows on stderr only with `verbose`. */
+  fetchBranch(
+    dir: string,
+    branch: string,
+    options?: GitCallOptions,
+  ): Promise<void>;
   /** Each worktree of the repo, the main one first, with its branch when one is checked out. */
   worktreeList(
     dir: string,

@@ -50,6 +50,16 @@ export interface Git {
    * with the end of git's stderr.
    */
   fetch(dir: string, options?: GitCallOptions): Promise<void>;
+  /**
+   * `git -C <dir> fetch --no-tags origin +refs/heads/<branch>:refs/remotes/origin/<branch>`:
+   * updates `origin/<branch>` only, with no tags, also when the configured
+   * refspec of origin does not cover it. Output and failure as for `fetch`.
+   */
+  fetchBranch(
+    dir: string,
+    branch: string,
+    options?: GitCallOptions,
+  ): Promise<void>;
   /** `git worktree list --porcelain`: each worktree, the main one first, with its branch when one is checked out. */
   worktreeList(dir: string, options?: GitCallOptions): Promise<Worktree[]>;
   /** `refs/heads/<branch>` exists. */
@@ -403,6 +413,35 @@ export function createGit({
     return stdout;
   }
 
+  /** `git -C <dir> fetch <flags> origin <refspecs>`; git's output shows only with `verbose`. */
+  async function fetchOrigin(
+    dir: string,
+    flags: readonly string[],
+    refspecs: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await checkVersion();
+    const args = [
+      "-C",
+      dir,
+      "fetch",
+      ...(progress && verbose ? ["--progress"] : []),
+      ...flags,
+      "origin",
+      ...refspecs,
+    ];
+    const { exitCode, stderr: text } = await stream(args, signal, {
+      show: verbose,
+    });
+    if (exitCode !== 0) {
+      throw new GitError({
+        args,
+        exitCode,
+        stderr: withoutProgress(text, FETCH_REPORT),
+      });
+    }
+  }
+
   return {
     version: checkVersion,
     async originUrl(dir, options) {
@@ -517,24 +556,15 @@ export function createGit({
       return statusPaths(await output(statusArgs(dir), options?.signal));
     },
     async fetch(dir, options) {
-      await checkVersion();
-      const args = [
-        "-C",
+      await fetchOrigin(dir, [], [], options?.signal);
+    },
+    async fetchBranch(dir, branch, options) {
+      await fetchOrigin(
         dir,
-        "fetch",
-        ...(progress && verbose ? ["--progress"] : []),
-        "origin",
-      ];
-      const { exitCode, stderr: text } = await stream(args, options?.signal, {
-        show: verbose,
-      });
-      if (exitCode !== 0) {
-        throw new GitError({
-          args,
-          exitCode,
-          stderr: withoutProgress(text, FETCH_REPORT),
-        });
-      }
+        ["--no-tags"],
+        [`+refs/heads/${branch}:refs/remotes/origin/${branch}`],
+        options?.signal,
+      );
     },
     async worktreeList(dir, options) {
       const text = await output(
