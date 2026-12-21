@@ -270,6 +270,67 @@ describe("createGit pull", () => {
   });
 });
 
+describe("createGit fetchBranch", () => {
+  /** A clone of a new `api` origin in `<root>/api`. */
+  function cloned(): { dir: string; origin: string } {
+    const origin = makeRepos(join(iso.root, "up"), { api: {} }).api as string;
+    const dir = join(root, "api");
+    git(root, "clone", "--quiet", origin, "api");
+    return { dir, origin };
+  }
+  const ref = (dir: string, name: string) =>
+    git(dir, "rev-parse", "--verify", "--quiet", name).trim();
+
+  test("updates origin/<branch> only, not other branches or HEAD", async () => {
+    const { dir, origin } = cloned();
+    const head = ref(dir, "HEAD");
+    git(origin, "branch", "other", "main");
+    const otherBefore = pushCommit(origin, { branch: "other" });
+    git(dir, "fetch", "--quiet", "origin");
+    const otherAfter = pushCommit(origin, { branch: "other" });
+    const main = pushCommit(origin);
+    let streamed = "";
+    const adapter = createGit({
+      interactive: false,
+      env: env(),
+      stderr: (text) => {
+        streamed += text;
+      },
+    });
+    await adapter.fetchBranch(dir, "main");
+    expect(ref(dir, "refs/remotes/origin/main")).toBe(main);
+    expect(ref(dir, "refs/remotes/origin/other")).toBe(otherBefore);
+    expect(otherAfter).not.toBe(otherBefore);
+    expect(ref(dir, "HEAD")).toBe(head);
+    expect(streamed).toBe("");
+  });
+
+  test("updates origin/<branch> after a force push to it", async () => {
+    const { dir, origin } = cloned();
+    const work = join(iso.root, "rewrite");
+    git(iso.root, "clone", "--quiet", origin, work);
+    git(work, "commit", "--quiet", "--amend", "--allow-empty", "-m", "new");
+    git(work, "push", "--quiet", "--force", "origin", "main");
+    await createGit({ interactive: false, env: env() }).fetchBranch(
+      dir,
+      "main",
+    );
+    expect(ref(dir, "refs/remotes/origin/main")).toBe(ref(work, "HEAD"));
+  });
+
+  test("an origin that is gone: a GitError, the local ref kept", async () => {
+    const { dir } = cloned();
+    const before = ref(dir, "refs/remotes/origin/main");
+    git(dir, "remote", "set-url", "origin", join(iso.root, "missing"));
+    const error = await createGit({ interactive: false, env: env() })
+      .fetchBranch(dir, "main")
+      .catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(GitError);
+    expect((error as GitError).exitCode).not.toBe(0);
+    expect(ref(dir, "refs/remotes/origin/main")).toBe(before);
+  });
+});
+
 const CLEAN = { uncommitted: [], unpushed: [], stashes: 0 };
 
 describe("createGit lossCheck", () => {
@@ -839,6 +900,69 @@ describe.skipIf(process.platform === "win32")(
         "version",
         `-C ${join(root, "docs")} fetch --progress origin`,
       ]);
+    });
+
+    test("fetchBranch runs `git -C <dir> fetch --no-tags origin +refs/heads/<b>:refs/remotes/origin/<b>`, with --progress only when verbose and asked", async () => {
+      const fake = fakeGit("2.40.0");
+      const options = { interactive: false, env: fake.env, stderr: () => {} };
+      for (const [name, extra] of [
+        ["api", {}],
+        ["web", { progress: true }],
+        ["docs", { progress: true, verbose: true }],
+      ] as const) {
+        await createGit({ ...options, ...extra }).fetchBranch(
+          join(root, name),
+          "main",
+        );
+      }
+      const calls = readFileSync(fake.log, "utf8").trim().split("\n");
+      const refspec = "+refs/heads/main:refs/remotes/origin/main";
+      expect(calls).toEqual([
+        "version",
+        `-C ${join(root, "api")} fetch --no-tags origin ${refspec}`,
+        "version",
+        `-C ${join(root, "web")} fetch --no-tags origin ${refspec}`,
+        "version",
+        `-C ${join(root, "docs")} fetch --progress --no-tags origin ${refspec}`,
+      ]);
+    });
+
+    test("a failed fetchBranch's GitError keeps git's message without the fetch report", async () => {
+      const bin = join(iso.root, "noisy-fetch-branch-bin");
+      const script = writeFile(
+        join(bin, "git"),
+        [
+          "#!/bin/sh",
+          'if [ "$1" = version ]; then echo "git version 2.40.0"; exit 0; fi',
+          "echo 'From /o/api' >&2",
+          "echo \"fatal: unable to access 'https://o/api.git/'\" >&2",
+          "exit 128",
+          "",
+        ].join("\n"),
+      );
+      chmodSync(script, 0o755);
+      let streamed = "";
+      const fetch = (verbose: boolean) =>
+        createGit({
+          interactive: false,
+          env: { ...env(), PATH: [bin, process.env.PATH].join(delimiter) },
+          stderr: (text) => {
+            streamed += text;
+          },
+          verbose,
+        })
+          .fetchBranch(join(root, "api"), "main")
+          .catch((thrown: unknown) => thrown);
+      const failed = {
+        exitCode: 128,
+        stderr: "fatal: unable to access 'https://o/api.git/'",
+      };
+      const quiet = await fetch(false);
+      expect(quiet).toBeInstanceOf(GitError);
+      expect(quiet).toMatchObject(failed);
+      expect(streamed).toBe("");
+      expect(await fetch(true)).toMatchObject(failed);
+      expect(streamed).toContain("From /o/api");
     });
 
     test("a failed fetch's GitError keeps git's message without progress lines; quiet shows nothing", async () => {

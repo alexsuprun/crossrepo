@@ -62,8 +62,9 @@ export async function repoRemoveNames(
 
 /**
  * The check phase and the delete phase of `xr project repo remove`, run inside
- * a transaction that holds the lock. The checks change nothing: each repo is in
- * the project, at least one repo stays, no worktree has uncommitted changes
+ * a transaction that holds the lock. The checks change nothing except
+ * `origin/<default>`, which the merged check fetches: each repo is in the
+ * project, at least one repo stays, no worktree has uncommitted changes
  * (unless `force`), each branch is merged when `deleteBranch` is `merged`,
  * `sh` is found when `pre-repo-remove` or `post-repo-remove` is set, and
  * `pre-repo-remove` passes. Then the `tx.finals` steps remove the worktrees,

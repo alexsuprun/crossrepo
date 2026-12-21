@@ -30,12 +30,12 @@ With no `<repo>`, a multi-select picker "Pick the repos to remove" opens in a te
 
 ## Checks first
 
-The command takes the codebase lock, then runs these checks. None of them changes anything.
+The command takes the codebase lock, then runs these checks. None of them changes the project: only the merged check updates `origin/<default branch>` with a fetch.
 
 1. Each repo is in the project, else `repo-not-found` with the hint `xr project repo list`.
 2. At least one repo stays in the project, else `last-repo`. To remove the whole project, use [xr project remove](../project-remove/).
 3. In each worktree folder that exists, no changed, staged or untracked file that git does not ignore, else `uncommitted-changes`. The hint names the command with `--force`. Commits that are not pushed, stashes and ignored files do not count. `--force` skips this check.
-4. Only with `project.delete-branch: merged`: the branch of each repo to remove is merged into `origin/<default branch>`, else `branches-not-merged`, also with `--force`. Branches of the repos that stay are not checked.
+4. Only with `project.delete-branch: merged`. In each repo to remove whose branch still exists, `xr` fetches the default branch from `origin`; a failed fetch is the warning `merged-check-not-fetched`, and the check uses the local ref. The branch of each repo to remove must be merged into `origin/<default branch>`, else `branches-not-merged`, also with `--force`. Branches of the repos that stay are not checked.
 5. When `pre-repo-remove` or `post-repo-remove` is set, `sh` must be found, else `sh-not-found`.
 6. The `pre-repo-remove` hook runs in the project folder, while the worktrees still exist. A failed line stops the command with `hook-failed`, and nothing changes. `--force` does not skip it.
 
@@ -105,6 +105,6 @@ feat/login
 | `lock-held` | Another `xr` command holds the lock of this codebase. Nothing changes. |
 | `interrupted` | You pressed Ctrl-C, or Ctrl-C or Escape in a picker. In the delete phase, `error.details.leftovers` lists what is left. The exit code is 130. |
 
-Warning codes: `branch-not-pushed`, `profile-not-found` for a saved profile the config no longer has, and `invalid-project-record` for another project that the lookup skips, as in [xr project remove](../project-remove/#errors). Also `hook-failed`: a `post-repo-remove` line failed, timed out, or was stopped by Ctrl-C. The repos are removed. The hint starts with "The repo web is removed." or "The repos web, docs are removed." and names the failed or stopped line and every line after it. `lines` has the last 20 lines of the output, when the line printed any. The exit code stays 0.
+Warning codes: `branch-not-pushed`, `merged-check-not-fetched` when the fetch of the default branch failed in a repo to remove, `profile-not-found` for a saved profile the config no longer has, and `invalid-project-record` for another project that the lookup skips, as in [xr project remove](../project-remove/#errors). Also `hook-failed`: a `post-repo-remove` line failed, timed out, or was stopped by Ctrl-C. The repos are removed. The hint starts with "The repo web is removed." or "The repos web, docs are removed." and names the failed or stopped line and every line after it. `lines` has the last 20 lines of the output, when the line printed any. The exit code stays 0.
 
 See [Output and errors](../../output/) for the exit codes.

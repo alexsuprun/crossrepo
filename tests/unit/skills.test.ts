@@ -26,6 +26,7 @@ const WARNING_CODES = [
   "unknown-config-key",
   "stale-lock",
   "branch-not-pushed",
+  "merged-check-not-fetched",
   "hook-failed",
 ];
 // Kebab-case words in skills that are not codes: the hook names.

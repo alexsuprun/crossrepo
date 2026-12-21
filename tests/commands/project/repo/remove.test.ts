@@ -226,6 +226,87 @@ describe("xr project repo remove with project.delete-branch", () => {
     expect(t.branches("web")).toEqual(["feat/login", "main"]);
   });
 
+  /** Puts the change of `commitIn("web")` on origin main as a squash merge, with no local fetch. */
+  const squashWebToOrigin = () => {
+    const work = join(env.iso.root, "squash-web");
+    git(env.iso.root, "clone", "--quiet", env.remotes.web as string, work);
+    writeFile(join(work, "other.txt"), "other\n");
+    git(work, "add", "other.txt");
+    git(work, "commit", "--quiet", "-m", "other");
+    writeFile(join(work, "x.txt"), "x\n");
+    git(work, "add", "x.txt");
+    git(work, "commit", "--quiet", "-m", "squash");
+    git(work, "push", "--quiet", "origin", "main");
+  };
+
+  for (const mode of ["all", "none"]) {
+    test(`${mode}: no fetch`, async () => {
+      deleteBranch(mode);
+      const calls: string[] = [];
+      t.fakeGit((g) => ({
+        ...g,
+        fetchBranch: (dir, branch, options) => {
+          calls.push(dir);
+          return g.fetchBranch(dir, branch, options);
+        },
+      }));
+      const result = await t.json([...REMOVE, "web"], { cwd: env.login });
+      expect(result.code).toBe(0);
+      expect(calls).toEqual([]);
+    });
+  }
+
+  test("merged, the fetch fails and the local ref is stale: branches-not-merged with a git fetch hint, a warning, nothing changed", async () => {
+    deleteBranch("merged");
+    commitIn("web");
+    squashWebToOrigin();
+    const dir = join(env.codebase, "web");
+    git(dir, "remote", "set-url", "origin", join(env.iso.root, "gone"));
+    const before = t.state();
+    const result = await t.json([...REMOVE, "web"], { cwd: env.login });
+    expect(result.code).toBe(1);
+    expect(result.data.error.code).toBe("branches-not-merged");
+    expect(result.data.error.details).toEqual({
+      branches: [{ repo: "web", branch: "feat/login" }],
+    });
+    expect(result.data.error.hint).toContain("git fetch");
+    expect(result.data.warnings.map((w: { code: string }) => w.code)).toEqual([
+      "merged-check-not-fetched",
+    ]);
+    expect(t.state()).toEqual(before);
+    expect(t.branches("web")).toEqual(["feat/login", "main"]);
+  });
+
+  test("merged, a branch squash-merged on origin that the local origin/main does not have yet: fetched, deleted", async () => {
+    deleteBranch("merged");
+    commitIn("web");
+    squashWebToOrigin();
+    expect(git(join(env.codebase, "web"), "rev-parse", "origin/main")).not.toBe(
+      git(env.remotes.web as string, "rev-parse", "main"),
+    );
+    const result = await t.json([...REMOVE, "web"], { cwd: env.login });
+    expect(result.code).toBe(0);
+    expect(result.data.warnings).toEqual([]);
+    expect(t.branches("web")).toEqual(["main"]);
+  });
+
+  test("merged, the fetch fails: the local ref is used, a merged-check-not-fetched warning, exit 0", async () => {
+    deleteBranch("merged");
+    const dir = join(env.codebase, "web");
+    git(dir, "remote", "set-url", "origin", join(env.iso.root, "gone"));
+    const result = await t.json([...REMOVE, "web"], { cwd: env.login });
+    expect(result.code).toBe(0);
+    expect(result.data.warnings).toEqual([
+      {
+        code: "merged-check-not-fetched",
+        message:
+          "Could not fetch main from origin in web, so the merged check used the local origin/main, which can be out of date.",
+        hint: `Run \`git -C "${dir}" fetch origin main\` to see the error.`,
+      },
+    ]);
+    expect(t.branches("web")).toEqual(["main"]);
+  });
+
   test("merged, an unmerged branch of a repo that stays does not count", async () => {
     deleteBranch("merged");
     commitIn("api");
