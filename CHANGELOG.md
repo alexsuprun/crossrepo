@@ -1,5 +1,11 @@
 # crossrepo
 
+## 0.7.2
+
+### Patch Changes
+
+- [#151](https://github.com/alexsuprun/crossrepo/pull/151) [`e774eb9`](https://github.com/alexsuprun/crossrepo/commit/e774eb9c117c10e1803617f623fd154a6b8ca4b2) Thanks [@alexsuprun](https://github.com/alexsuprun)! - `xr project remove` and `xr project repo remove` with `project.delete-branch: merged` now fetch the default branch from `origin` before the merged check, so a branch merged on the remote (also a squash merge) no longer fails with `branches-not-merged` when the local `origin/<default branch>` is out of date. Only the default branch is fetched, and only with `merged`. When the fetch fails, for example with no network, the remove goes on with the local ref and gives the new warning `merged-check-not-fetched`. The `branches-not-merged` hint no longer says to run `git fetch`, unless the fetch failed in a listed repo.
+
 ## 0.7.1
 
 ### Patch Changes
