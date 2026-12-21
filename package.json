@@ -64,7 +64,7 @@
     "commander": "15.1.0",
     "fastest-levenshtein": "1.0.16",
     "mdast-util-from-markdown": "2.1.0",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "yaml": "2.9.1",
     "zod": "4.6.7"
   }
